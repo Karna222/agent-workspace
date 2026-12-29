@@ -108,7 +108,9 @@ $('near').onclick = talkToNear;
 $('talk-close').onclick = () => select(null);
 addEventListener('keydown', (e) => {
   if (e.target.closest?.('input') && e.code !== 'Escape') return;
-  if (e.code === 'KeyE' && scene?.walking && !e.ctrlKey && !e.metaKey && !e.altKey) talkToNear();
+  const plain = !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat;
+  if (e.code === 'KeyE' && scene?.walking && plain) talkToNear();
+  if (e.code === 'KeyN' && plain) nextInNeed();
   if (e.code === 'Escape' && !scene?.walking && !$('talk').hidden) select(null);
 });
 addEventListener('hashchange', readKey);
@@ -138,7 +140,7 @@ function render() {
   const summary = agents.length ? `${agents.length} home, ${busy} busy` : 'The house is empty';
   if ($('summary').textContent !== summary) $('summary').textContent = summary;
   $('needs').hidden = !waiting.length;
-  $('needs').textContent = waiting.length === 1 ? `${waiting[0].name} needs you` : `${waiting.length} agents need you`;
+  setText($('needs').firstElementChild, waiting.length === 1 ? `${waiting[0].name} needs you` : `${waiting.length} agents need you`);
   document.title = (waiting.length ? `(${waiting.length}) ` : '') + 'Agent house';
 
   $('empty').hidden = Boolean(demo) || agents.length > 0 || !hasServer;
@@ -210,10 +212,13 @@ function walk(on) {
   if (on) scene.walk(); else scene.leave();
 }
 $('close').onclick = () => select(null);
-$('needs').onclick = () => {
-  const next = state.agents.find((a) => a.status === 'waiting');
+// Each press moves on to the next one, so you can go through everybody who is waiting.
+function nextInNeed() {
+  const waiting = state.agents.filter((a) => a.status === 'waiting');
+  const next = waiting[(waiting.findIndex((a) => a.id === selected) + 1) % waiting.length];
   if (next && next.id !== selected) select(next.id);
-};
+}
+$('needs').onclick = nextInNeed;
 $('rename').onsubmit = async (e) => {
   e.preventDefault();
   const name = $('agent-name').value.trim();

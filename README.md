@@ -14,7 +14,7 @@ Press **Walk around inside** to visit in first person. Walk with W A S D or the 
 
 ## Answer your agents
 
-When an agent needs you, it waits on the front porch. Pick it, or walk up to it and press E, and answer right there: say yes or no to a command or an edit, choose an answer to a question, or approve a plan. If you say no, you can tell it what to do instead.
+When an agent needs you, it waits on the front porch. Pick it, press N, or walk up to it and press E, and answer right there: say yes or no to a command or an edit, choose an answer to a question, or approve a plan. If you say no, you can tell it what to do instead.
 
 - **Open the link that `npm start` prints.** It ends in a key that changes each time the house starts. Without it you can watch but not answer, so an agent can't approve its own requests.
 - The question still shows in your terminal or editor too. Answer in either place, and the first answer counts.
