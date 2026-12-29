@@ -1,0 +1,155 @@
+import { startDemo } from './demo.js';
+import { Scene } from './scene.js';
+
+const $ = (id) => document.getElementById(id);
+const WORDS = { working: 'Working', thinking: 'Thinking', waiting: 'Needs you', idle: 'On a break' };
+
+let state = { now: Date.now(), agents: [] };
+let skew = 0; // server clock minus ours
+let demo = null, stream = null, hasServer = false, lost = false;
+let selected = null;
+
+let scene = null;
+try {
+  scene = new Scene($('view'), { onPick: select, onChange: () => setTimeout(render) });
+} catch (err) { // no 3D graphics here: the list still works
+  console.error(err);
+  $('view').textContent = 'This browser can’t draw 3D graphics, but the list still shows what everyone is doing.';
+  $('overview').hidden = true;
+}
+
+function take(next) {
+  state = next;
+  skew = next.now - Date.now();
+  if (selected && !state.agents.some((a) => a.id === selected)) selected = null;
+  scene?.update(state.agents);
+  render();
+}
+
+function select(id) {
+  selected = id === selected ? null : id;
+  const agent = state.agents.find((a) => a.id === selected);
+  if (agent) {
+    $('agent-name').value = agent.name;
+    scene?.focus(agent.id);
+  } else scene?.overview();
+  render();
+}
+
+const ago = (t) => {
+  const s = Math.max(0, Math.round((Date.now() + skew - t) / 1000));
+  return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m` : `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
+};
+const el = (tag, props = {}, ...children) => {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+};
+
+function render() {
+  const { agents } = state;
+  if (scene) scene.selected = selected;
+  const waiting = agents.filter((a) => a.status === 'waiting');
+  const busy = agents.filter((a) => a.status === 'working' || a.status === 'thinking').length;
+  const summary = agents.length ? `${agents.length} home, ${busy} busy` : 'The house is empty';
+  if ($('summary').textContent !== summary) $('summary').textContent = summary;
+  $('needs').hidden = !waiting.length;
+  $('needs').textContent = waiting.length === 1 ? `${waiting[0].name} needs you` : `${waiting.length} agents need you`;
+  document.title = (waiting.length ? `(${waiting.length}) ` : '') + 'Agent house';
+
+  $('empty').hidden = Boolean(demo) || agents.length > 0 || !hasServer;
+  $('notice').hidden = !demo && !lost;
+  $('notice-text').textContent = demo ? 'Demo: these agents are made up.' : 'Lost contact with the house server. Trying again.';
+  $('go-live').hidden = !demo || !hasServer;
+
+  renderStaff(agents);
+  renderCard(agents.find((a) => a.id === selected));
+}
+
+// Rows are updated in place, never rebuilt, so a click or keyboard focus isn't lost mid-update.
+const rows = new Map();
+const setText = (node, text) => { if (node.textContent !== text) node.textContent = text; };
+
+function makeRow(id) {
+  const [face, name, role, doing, status, where] =
+    [el('canvas', { width: 112, height: 112 }), el('b'), el('small'), el('span', { className: 'doing' }), el('b'), el('span')];
+  const button = el('button', { type: 'button', onclick: () => select(id) }, face,
+    el('span', { className: 'who' }, name, role, doing), el('span', { className: 'state' }, status, where));
+  return { item: el('li', {}, button), button, face, name, role, doing, status, where };
+}
+
+function renderStaff(agents) {
+  const leads = agents.filter((a) => !agents.some((b) => b.id === a.lead));
+  const ordered = leads.flatMap((l) => [l, ...agents.filter((a) => a.lead === l.id)]);
+  for (const [id, row] of rows) if (!agents.some((a) => a.id === id)) { row.item.remove(); rows.delete(id); }
+  ordered.forEach((a, i) => {
+    let row = rows.get(a.id);
+    if (!row) rows.set(a.id, (row = makeRow(a.id)));
+    const { room, activity } = scene?.whereabouts(a.id) ?? {};
+    const look = `${a.seat}|${a.team}|${a.lead}`;
+    if (row.look !== look) { row.look = look; scene?.portrait(a, row.face); }
+    setText(row.name, a.name);
+    setText(row.role, a.role);
+    setText(row.doing, activity ?? a.doing);
+    setText(row.status, WORDS[a.status]);
+    setText(row.where, room ?? ago(a.since));
+    row.button.setAttribute('aria-pressed', a.id === selected);
+    row.item.className = `${leads.includes(a) ? 'lead' : 'helper'} ${a.status}`;
+    if ($('staff').children[i] !== row.item) $('staff').insertBefore(row.item, $('staff').children[i] ?? null);
+  });
+}
+
+function renderCard(a) {
+  $('card').hidden = !a;
+  if (!a) return;
+  $('card-task').textContent = a.task || a.doing;
+  $('card-log').replaceChildren(...a.log.map((l) =>
+    el('li', { className: l.failed ? 'failed' : '' }, el('span', { textContent: l.text }), el('time', { textContent: ago(l.at) }))));
+}
+
+$('overview').onclick = () => { if (selected) select(null); else scene.overview(); };
+$('close').onclick = () => select(null);
+$('needs').onclick = () => {
+  const next = state.agents.find((a) => a.status === 'waiting');
+  if (next && next.id !== selected) select(next.id);
+};
+$('rename').onsubmit = async (e) => {
+  e.preventDefault();
+  const name = $('agent-name').value.trim();
+  if (!name || !selected) return;
+  if (demo) return demo.rename(selected, name);
+  await fetch('api/rename', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agent: selected, name }),
+  }).catch(() => {});
+};
+$('try-demo').onclick = goDemo;
+$('go-live').onclick = goLive;
+
+function goDemo() {
+  stream?.close();
+  stream = null;
+  lost = false;
+  selected = null;
+  scene?.clear();
+  demo = startDemo(take);
+}
+
+function goLive() {
+  demo?.stop();
+  demo = null;
+  selected = null;
+  scene?.clear();
+  stream = new EventSource('api/stream');
+  stream.onmessage = (e) => { lost = false; take(JSON.parse(e.data)); };
+  stream.onerror = () => { lost = true; render(); };
+}
+
+setInterval(render, 5000); // keep the "12s" labels moving
+
+// With a server behind the page, show real agents. On its own, show the demo.
+try {
+  const res = await fetch('api/state');
+  hasServer = res.ok && Array.isArray((await res.json()).agents);
+} catch {}
+if (hasServer) goLive();
+else goDemo();

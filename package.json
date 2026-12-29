@@ -1,0 +1,14 @@
+{
+  "name": "agent-office",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A pixel office where your AI agents walk around while they work",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server.mjs",
+    "connect": "node scripts/connect.mjs",
+    "disconnect": "node scripts/connect.mjs --remove",
+    "test": "node --test"
+  }
+}
