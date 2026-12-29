@@ -1,6 +1,7 @@
 // The office server: takes events in, streams the office's state to open pages.
 // It listens on this computer only.
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -10,18 +11,24 @@ import { Office } from './public/office.js';
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.txt': 'text/plain' };
 const PUBLIC = fileURLToPath(new URL('./public/', import.meta.url));
 const MAX_BODY = 64 * 1024;
+const MAX_QUESTION = 2 * 1024 * 1024; // a question can hold a whole file
 
-export function createServer({ namesFile } = {}) {
+/** @param key needed to see or answer a question, so that agents can't approve their own requests */
+export function createServer({ namesFile, key = crypto.randomBytes(18).toString('base64url') } = {}) {
   let names = {};
   if (namesFile) {
     try { names = JSON.parse(fs.readFileSync(namesFile, 'utf8')); } catch {}
   }
   const office = new Office(names);
   const pages = new Set();
+  const questions = new Map(); // id -> { question, reply } for each hook that is waiting
   let pending = null;
 
   const state = () => JSON.stringify({ now: Date.now(), agents: office.snapshot() });
   const changed = () => {
+    // Let go of questions that were settled elsewhere. Their hooks then decide nothing.
+    const open = new Set(office.snapshot().flatMap((a) => a.asks));
+    for (const [id, q] of questions) if (!open.has(id)) { questions.delete(id); q.reply(null); }
     pending ??= setTimeout(() => {
       pending = null;
       const message = `data: ${state()}\n\n`;
@@ -44,7 +51,8 @@ export function createServer({ namesFile } = {}) {
     if (!['localhost', '127.0.0.1', '[::1]'].includes(hostname)) return send(403, { error: 'Open the house at localhost.' });
     if (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`) return send(403, { error: 'Wrong origin.' });
 
-    const { pathname } = new URL(req.url, 'http://localhost');
+    const { pathname, searchParams } = new URL(req.url, 'http://localhost');
+    const trusted = same(req.headers['x-house-key'], key);
     try {
       if (req.method === 'GET' && pathname === '/api/state') return send(200, state());
       if (req.method === 'GET' && pathname === '/api/stream') {
@@ -57,7 +65,39 @@ export function createServer({ namesFile } = {}) {
       if (req.method === 'POST' && pathname === '/api/events') {
         const event = await readJson(req);
         if (typeof event?.agent !== 'string' || !event.agent) return send(400, { error: 'Send JSON with an "agent" id.' });
+        delete event.ask; // only /api/ask can ask, since someone must be waiting for the answer
         if (office.apply(event)) changed();
+        return send(200, { ok: true });
+      }
+      if (req.method === 'POST' && pathname === '/api/ask') {
+        const { event, question } = (await readJson(req, MAX_QUESTION)) ?? {};
+        if (typeof event?.agent !== 'string' || !event.agent || typeof question?.tool !== 'string' || !question.input) {
+          return send(400, { error: 'Send JSON with an "event" and a "question".' });
+        }
+        const id = crypto.randomUUID();
+        questions.set(id, { question, reply: (r) => (r ? send(200, r) : send(410, { error: 'Settled elsewhere.' })) });
+        res.on('close', () => { // the hook was stopped, so it was answered in the terminal
+          if (questions.delete(id) && office.settle(id)) changed();
+        });
+        office.apply({ ...event, status: 'waiting', ask: id });
+        changed();
+        return;
+      }
+      if (pathname === '/api/question' || pathname === '/api/answer') {
+        if (!trusted) return send(403, { error: 'Open the link that npm start printed.' });
+        if (req.method === 'GET') {
+          const q = questions.get(searchParams.get('id'));
+          return q ? send(200, q.question) : send(410, { error: 'Already answered.' });
+        }
+        const { id, reply } = (await readJson(req)) ?? {};
+        const q = questions.get(id);
+        if (!q) return send(410, { error: 'Already answered.' });
+        const problem = checkReply(q.question, reply);
+        if (problem) return send(400, { error: problem });
+        questions.delete(id);
+        q.reply({ allow: reply.allow, note: reply.note, answers: reply.answers });
+        office.settle(id, reply.allow);
+        changed();
         return send(200, { ok: true });
       }
       if (req.method === 'POST' && pathname === '/api/rename') {
@@ -86,13 +126,28 @@ export function createServer({ namesFile } = {}) {
   return server;
 }
 
-async function readJson(req) {
+const same = (a, b) => {
+  const [x, y] = [a, b].map((s) => crypto.createHash('sha256').update(String(s ?? '')).digest());
+  return Boolean(a) && crypto.timingSafeEqual(x, y);
+};
+
+function checkReply({ tool, input }, reply) {
+  if (typeof reply?.allow !== 'boolean') return 'Say yes or no.';
+  if (reply.note !== undefined && typeof reply.note !== 'string') return 'The note must be text.';
+  if (!reply.allow || tool !== 'AskUserQuestion') return null;
+  const wanted = (input.questions ?? []).map((q) => q.question);
+  const given = Object.entries(reply.answers ?? {});
+  const complete = given.length === new Set(wanted).size && given.every(([q, a]) => wanted.includes(q) && typeof a === 'string' && a.trim());
+  return complete ? null : 'Answer every question.';
+}
+
+async function readJson(req, limit = MAX_BODY) {
   const fail = (status, message) => Object.assign(new Error(message), { status });
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > MAX_BODY) throw fail(413, 'That event is too big.');
+    if (size > limit) throw fail(413, 'That event is too big.');
     chunks.push(chunk);
   }
   try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw fail(400, 'Send valid JSON.'); }
@@ -100,10 +155,12 @@ async function readJson(req) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT) || 4545;
-  const server = createServer({ namesFile: fileURLToPath(new URL('./data/names.json', import.meta.url)) });
+  const key = crypto.randomBytes(18).toString('base64url');
+  const server = createServer({ key, namesFile: fileURLToPath(new URL('./data/names.json', import.meta.url)) });
   server.on('error', (err) => {
     console.error(err.code === 'EADDRINUSE' ? `Port ${port} is taken. Is the house already open?` : err.message);
     process.exit(1);
   });
-  server.listen(port, '127.0.0.1', () => console.log(`The house is open at http://localhost:${port}`));
+  server.listen(port, '127.0.0.1', () => console.log(
+    `The house is open. Use this link, so you can answer your agents from inside:\n\n  http://localhost:${port}/#${key}\n`));
 }

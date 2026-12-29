@@ -73,12 +73,24 @@ export class Office {
     return true;
   }
 
+  /** A question you can answer from the house is over: answered here, or given up on by its agent. */
+  settle(ask, allowed = false, now = Date.now()) {
+    const a = [...this.agents.values()].find((b) => b.asks.some((q) => q.id === ask));
+    if (!a) return false;
+    const { print } = a.asks.find((q) => q.id === ask);
+    a.asks = a.asks.filter((q) => q.id !== ask);
+    if (!allowed) for (const [call, job] of a.running) if (job.print && job.print === print) a.running.delete(call);
+    a.seen = now;
+    this.#resume(a, now);
+    return true;
+  }
+
   /** Send home agents that went quiet without saying goodbye (a killed terminal, say). */
   sweep(now = Date.now()) {
     let changed = false;
     for (const a of [...this.agents.values()]) {
       const limit = a.lead ? 20 : a.status === 'idle' ? 60 : 180;
-      if (now - a.seen > limit * MINUTE) {
+      if (now - a.seen > limit * MINUTE && !a.asks.length) { // an open question means it's still there
         this.#leave(a, now);
         changed = true;
       }
@@ -89,7 +101,7 @@ export class Office {
   }
 
   snapshot() {
-    return [...this.agents.values()].map(({ running, ended, wait, quietAt, ...a }) => a);
+    return [...this.agents.values()].map(({ running, ended, wait, quietAt, asks, ...a }) => ({ ...a, asks: asks.map((q) => q.id) }));
   }
 
   #helpers(lead) {
@@ -110,7 +122,7 @@ export class Office {
       name: this.names[seat] || clip(e.name, 14) || this.#pickName(seat),
       team: 0, task: '', status: 'idle', place: 'desk', doing: 'Just walked in',
       since: at, seen: at, arrived: now, actions: 0, failedAt: 0, log: [],
-      running: new Map(), ended: new Set(), wait: null, quietAt: 0,
+      running: new Map(), ended: new Set(), wait: null, quietAt: 0, asks: [],
     };
     const lead = a.lead && this.agents.get(a.lead);
     a.team = lead ? lead.team : this.#pickTeam(seat);
@@ -172,6 +184,7 @@ export class Office {
       a.quietAt = at;
       a.running.clear();
       a.wait = null;
+      a.asks = a.asks.filter((q) => q.at > at);
       this.#show(a, 'idle', 'desk', e.doing || 'Finished, ready for more', at);
       return;
     }
@@ -179,12 +192,15 @@ export class Office {
 
     if (e.status === 'waiting') {
       if (e.call && a.ended.has(e.call)) return;
+      if (e.ask) a.asks.push({ id: e.ask, tool: e.tool, print: e.print, doing: e.doing, at });
       if (e.soft && a.wait) return;
-      a.wait = { tool: e.tool, call: e.call, at };
+      a.wait = { tool: e.tool, call: e.call, print: e.print, at };
       this.#show(a, 'waiting', 'desk', e.doing || 'Needs your answer', at);
       return;
     }
     if (e.status === 'thinking') {
+      a.asks = a.asks.filter((q) => q.at > at);
+      if (a.asks.length) return;
       a.running.clear();
       a.wait = null;
       this.#show(a, 'thinking', 'desk', e.doing || 'Thinking', at);
@@ -192,7 +208,7 @@ export class Office {
     }
 
     // working
-    const job = { place: PLACES.includes(e.place) ? e.place : 'desk', doing: clip(e.doing || 'Working', 120) };
+    const job = { place: PLACES.includes(e.place) ? e.place : 'desk', doing: clip(e.doing || 'Working', 120), print: e.print };
     if (e.call && a.ended.has(e.call)) { // already over: note it, but don't start it
       a.actions++;
       this.#log(a, job.doing, at, false);
@@ -202,7 +218,7 @@ export class Office {
     if (a.wait) {
       // Calls made in the same batch as the question don't answer it. A later one does:
       // the agent has moved on, so the question was turned down or settled elsewhere.
-      if (e.call && at - a.wait.at < 1500) {
+      if (e.call && (a.asks.length || at - a.wait.at < 1500)) {
         a.running.set(e.call, job);
         return;
       }
@@ -225,12 +241,25 @@ export class Office {
       a.failedAt = at;
       this.#log(a, `Failed: ${job?.doing ?? e.tool ?? 'last step'}`, at, true);
     }
+    const asked = a.asks.findIndex((q) => q.tool === e.tool && q.print === e.print && q.at <= at);
+    if (asked >= 0) a.asks.splice(asked, 1); // answered in the terminal
     if (at < a.quietAt || a.status === 'idle') return;
-    if (a.wait) {
-      const answered = a.wait.call ? a.wait.call === e.call : a.wait.tool === e.tool;
-      if (!answered) return;
-      a.wait = null;
+    if (a.wait && asked < 0) {
+      const { call, print, tool } = a.wait;
+      if (call ? call !== e.call : print && e.print ? print !== e.print : tool !== e.tool) return;
     }
+    this.#resume(a, at);
+  }
+
+  // Back to work, unless there's another question to answer first.
+  #resume(a, at) {
+    if (a.asks.length) {
+      const [q] = a.asks;
+      a.wait = { tool: q.tool, print: q.print, at: q.at };
+      return this.#show(a, 'waiting', 'desk', q.doing, at);
+    }
+    a.wait = null;
+    if (a.status === 'idle') return;
     const next = [...a.running.values()].at(-1); // tools can run side by side
     if (next) this.#show(a, 'working', next.place, next.doing, at, false);
     else this.#show(a, 'thinking', a.place, 'Thinking', at, false);

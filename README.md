@@ -12,6 +12,17 @@ Drag to look around, scroll or pinch to zoom, and right-drag to move. Walls that
 
 Press **Walk around inside** to visit in first person. Walk with W A S D or the arrow keys, hold Shift to run, and look with the mouse. On a phone, use the stick and drag to look. Press X or **Exit first person** to leave. Doors open for you, and people look up when you come close.
 
+## Answer your agents
+
+When an agent needs you, it waits on the front porch. Pick it, or walk up to it and press E, and answer right there: say yes or no to a command or an edit, choose an answer to a question, or approve a plan. If you say no, you can tell it what to do instead.
+
+- **Open the link that `npm start` prints.** It ends in a key that changes each time the house starts. Without it you can watch but not answer, so an agent can't approve its own requests.
+- The question still shows in your terminal or editor too. Answer in either place, and the first answer counts.
+- Yes means just this once. The house never sets up an "always allow".
+- You always see the full command or file before you say yes.
+
+## Who's who
+
 Agents from the same session wear the same colour. Leads have a star by their name; helpers (subagents) are a little shorter and wear a badge. A project keeps the same character each time.
 
 ## Use it with Claude Code
@@ -20,10 +31,12 @@ You need Node 20 or later. There is nothing to install.
 
 ```sh
 npm run connect   # once: adds hooks to ~/.claude/settings.json (a backup is saved)
-npm start         # opens the house at http://localhost:4545
+npm start         # prints the link to your house
 ```
 
-Then start a **new** Claude Code session in any project on the same computer. `npm run disconnect` removes the hooks.
+Open the link, then start a **new** Claude Code session in any project on the same computer. `npm run disconnect` removes the hooks.
+
+If you connected before the house could answer questions, run `npm run connect` again.
 
 If you move this folder or change your Node install, run `npm run connect` again. Set `PORT` to use another port, and set `AGENT_OFFICE_URL` (for example `http://127.0.0.1:5000`) where Claude Code runs so its hooks can find it.
 
@@ -55,6 +68,7 @@ Claude Code ──hook──▶ hooks/office-hook.mjs ──POST──▶ server
 ```
 
 - `hooks/translate.mjs`: turns a hook payload into "go to the library, reading cart.ts". Change where tools send agents here.
+- `hooks/answer.mjs`: waits for your answer and hands it to Claude Code. `public/talk.js` is the panel where you give it.
 - `public/office.js`: the state. The server and the demo share it.
 - `public/plan.js`: the floor plan as plain data. Move furniture, add a room or invent an activity here.
 - `public/house.js` and `public/person.js`: the 3D models, all made in code. `public/scene.js` moves everyone around.
@@ -64,7 +78,8 @@ Claude Code ──hook──▶ hooks/office-hook.mjs ──POST──▶ server
 
 ## Good to know
 
-- **Privacy:** the server only listens on your computer. Hooks send file names, search terms, command descriptions and the start of your prompts, never file contents, command output or full commands. Only names you choose are saved, in `data/`.
-- **Speed:** hooks run in the background, and do nothing if the house is closed.
-- **After you approve something**, the agent stays on the porch until that step finishes, because Claude Code has no "approved" event.
+- **Privacy:** the server only listens on your computer. Hooks send file names, search terms, command descriptions and the start of your prompts, never file contents, command output or full commands. The exception is when an agent asks for your OK: the full request goes to the house so you can read it, is shown only with your key, and is forgotten once answered. Only names you choose are saved, in `data/`.
+- **Speed:** hooks run in the background, and do nothing if the house is closed. Unattended runs (`claude -p`) never wait for the house.
+- **After you approve something in the terminal**, the agent stays on the porch until that step finishes, because Claude Code has no "approved" event. Answering it again in the house then does nothing.
+- **Some questions can only be answered where you started the session**, such as network access for a sandboxed command or a form from a connected service.
 - **Cloud sessions** can't reach a house running on your computer, so only local sessions show up.

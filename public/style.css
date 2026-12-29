@@ -48,8 +48,41 @@ kbd { margin-left: 6px; padding: 1px 8px 2px; white-space: nowrap; border-radius
 @media (pointer: coarse) {
   kbd { display: none; }
   .stick { display: block; }
+  #near { bottom: 142px; }
   #hint { left: 0; right: 0; bottom: auto; top: 112px; width: min(320px, calc(100% - 32px)); margin: auto; font-size: 14px; }
 }
+
+#near { position: absolute; left: 0; right: 0; bottom: 20px; width: fit-content; margin: auto; }
+#talk { position: absolute; left: 0; right: 0; bottom: 20px; z-index: 3; display: flex; flex-direction: column; width: min(600px, calc(100% - 40px)); max-height: calc(100% - 130px); margin: auto; padding: 22px 22px 18px; border: 3px solid var(--ink); border-radius: 18px; background: var(--paper); }
+.walking #talk { max-height: calc(100% - 165px); } /* keep the exit button in view */
+#talk-name { position: absolute; top: -17px; left: 18px; padding: 2px 14px 4px; border: 3px solid var(--ink); border-radius: 12px; background: var(--yellow); font: 600 18px/1.2 "Fredoka", system-ui, sans-serif; }
+#talk-close { position: absolute; top: 10px; right: 10px; width: 40px; padding: 0; border: 0; background: none; font-size: 26px; line-height: 1; }
+#talk-close:hover { background: #f1e2c2; }
+#talk h2 { padding-right: 40px; font-size: 23px; outline: none; overflow-wrap: anywhere; }
+#talk-body, .question { display: flex; flex-direction: column; min-height: 0; margin-top: 8px; }
+.question { margin: 0; }
+.question .body { overflow-y: auto; min-height: 60px; }
+.part { margin-top: 8px; }
+.part b { display: block; font-weight: 400; font-size: 14px; color: var(--soft); }
+.part code, .part pre { display: block; margin: 2px 0 0; padding: 7px 11px; border-radius: 8px; background: #f1e6cd; font: 14px/1.45 ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.part pre { max-height: 230px; overflow-y: auto; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+.actions .no { background: var(--paper); }
+.actions .no:hover { background: #f1e2c2; }
+.actions button:disabled { opacity: .5; cursor: default; }
+.refuse { flex: 1 1 260px; display: flex; flex-wrap: wrap; gap: 8px; }
+.refuse button { flex: none; }
+.question .refuse input { flex: 1 1 190px; width: auto; }
+.question input[type=text] { flex: 1; width: 100%; height: 40px; padding: 0 10px; border: 2px solid var(--ink); border-radius: 10px; background: #fff; }
+.question fieldset { margin: 0 0 14px; padding: 0; border: 0; }
+.question legend { padding: 0; margin-bottom: 6px; }
+.question label, .other { display: flex; gap: 10px; align-items: center; margin-top: 6px; }
+.question label { padding: 6px 12px; border: 2px solid var(--line); border-radius: 10px; cursor: pointer; }
+.question label:hover, .question label:has(:checked) { border-color: var(--ink); background: #fff; }
+.question label small { display: block; font-size: 14px; line-height: 1.3; color: var(--soft); }
+.other { padding-left: 14px; }
+.question input[type=radio], .question input[type=checkbox] { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--teal-deep); }
+#card-where { margin-top: 8px; font-size: 14px; color: var(--soft); }
 
 .tags { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .tags > * { position: absolute; top: 0; left: 0; white-space: nowrap; will-change: transform; }
@@ -116,6 +149,7 @@ h3 { margin-top: 14px; font-size: 17px; }
   #summary { font-size: 14px; }
   #needs, #exit { padding: 5px 10px; font-size: 14px; }
   #stage { position: sticky; top: 0; z-index: 1; height: 56dvh; min-height: 320px; }
+  #talk, .walking #talk { position: fixed; bottom: 10px; width: calc(100% - 20px); max-height: min(74dvh, 620px); padding: 20px 16px 14px; }
   .tools { left: 12px; bottom: 12px; gap: 8px; }
   .tools button { min-height: 36px; padding: 4px 12px; font-size: 14px; }
   .tag { font-size: 11px; padding: 0 6px 1px; }

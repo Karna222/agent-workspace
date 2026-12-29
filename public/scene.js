@@ -15,9 +15,10 @@ const SETTLE = 1800; // stay at least this long, so quick tool calls don't cause
 const VIEW = { target: [3.2, 0, 0.9], from: [0.33, 0.93, 1.02] };
 
 export class Scene {
-  constructor(stage, { onPick, onChange, onLeave }) {
+  constructor(stage, { onPick, onChange, onLeave, onEscape, onNear }) {
     this.stage = stage;
-    this.onLeave = onLeave;
+    Object.assign(this, { onLeave, onEscape, onNear });
+    this.near = null; // someone beside you, on foot, who needs an answer
     this.onChange = onChange;
     this.people = new Map();
     this.selected = null;
@@ -130,6 +131,7 @@ export class Scene {
     this.release = controls(this.visitor, this.renderer.domElement, this.stage, {
       onClick: (e) => { const id = this.#at(e); if (id) this.pick(id); return id; },
       onLeave: () => this.onLeave(),
+      onEscape: () => this.onEscape(),
     });
   }
 
@@ -138,6 +140,7 @@ export class Scene {
     if (!this.visitor) return;
     this.release();
     this.visitor = null;
+    this.#meet();
     this.house.outlook.visible = false;
     this.scene.fog = null;
     this.controls.enabled = true;
@@ -285,7 +288,7 @@ export class Scene {
           left = 0;
         }
       }
-      if (!p.path.length && p.goal !== 'walk') aim = p.spot.face;
+      if (!p.path.length && p.goal !== 'walk') aim = this.near === id ? Math.atan2(this.visitor.x - p.x, this.visitor.z - p.z) : p.spot.face;
       if (aim !== null) {
         const turn = Math.atan2(Math.sin(aim - p.face), Math.cos(aim - p.face));
         p.face += turn * (jump ? 1 : 1 - Math.exp(-dt / 75));
@@ -295,6 +298,21 @@ export class Scene {
     const people = [...this.people.values()];
     this.doors.step(dt, people, this.visitor);
     this.visitor?.step(Math.min(dt, 250) / 1000, this.doors, people);
+    this.#meet();
+  }
+
+  // Walk up to someone who needs you and they turn to talk. You must be roughly facing them.
+  #meet() {
+    let near = null, best = 2.6;
+    if (this.visitor) for (const [id, p] of this.people) {
+      if (p.agent.status !== 'waiting' || p.path.length || p.leaving) continue;
+      const dx = p.x - this.visitor.x, dz = p.z - this.visitor.z, d = Math.hypot(dx, dz);
+      const facing = (-dx * Math.sin(this.visitor.yaw) - dz * Math.cos(this.visitor.yaw)) / d;
+      if (d < best && (facing > 0.6 || d < 0.6) && this.#visible(p)) { best = d; near = id; }
+    }
+    if (near === this.near) return;
+    this.near = near;
+    this.onNear(near);
   }
 
   #remove(id, p) {

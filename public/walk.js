@@ -42,7 +42,7 @@ export class Visitor {
 }
 
 /** Connects the visitor to the keyboard, mouse and touch. Returns a function that disconnects it. */
-export function controls(visitor, view, stage, { onClick, onLeave }) {
+export function controls(visitor, view, stage, { onClick, onLeave, onEscape }) {
   const off = new AbortController(), listen = (target, type, f, o = {}) => target.addEventListener(type, f, { ...o, signal: off.signal });
   const locked = () => document.pointerLockElement === view;
   // Not every browser or embedded page allows this. Dragging to look works either way.
@@ -50,7 +50,7 @@ export function controls(visitor, view, stage, { onClick, onLeave }) {
   const typing = (e) => e.target.closest?.('input, textarea');
 
   listen(window, 'keydown', (e) => {
-    if (e.code === 'Escape' && !locked()) return onLeave();
+    if (e.code === 'Escape' && !locked()) return onEscape();
     const key = KEYS[e.code];
     if (typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.code === 'KeyX') return onLeave(); // the exit button can't be clicked while the mouse is steering

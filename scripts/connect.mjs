@@ -45,7 +45,9 @@ if (!remove) {
   for (const event of EVENTS) {
     const hook = { type: 'command', command: process.execPath, args: [script], timeout: 5 };
     // Background hooks add no delay. SessionEnd must finish before Claude Code exits.
-    if (event !== 'SessionEnd' && event !== 'Interrupt') hook.async = true;
+    // PermissionRequest waits for your answer, beside the usual question in the terminal.
+    if (event === 'PermissionRequest') Object.assign(hook, { args: [script, '--answer'], timeout: 24 * 60 * 60 });
+    else if (event !== 'SessionEnd' && event !== 'Interrupt') hook.async = true;
     (hooks[event] ??= []).push({ hooks: [hook] });
   }
 }
