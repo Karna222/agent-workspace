@@ -43,13 +43,20 @@ export class Visitor {
 }
 
 /** Connects the visitor to the keyboard, mouse and touch. `paused` says when to leave the mouse alone.
- * Returns { capture, stop }. */
+ * Returns { capture, update, stop }. */
 export function controls(visitor, view, stage, { onClick, onLeave, onEscape, paused }) {
   const off = new AbortController(), listen = (target, type, f, o = {}) => target.addEventListener(type, f, { ...o, signal: off.signal });
   const locked = () => document.pointerLockElement === view;
   // Hides the pointer, so you can keep turning forever. Not every browser or embedded page
   // allows it. Without it, moving the mouse still looks around, and its edges keep you turning.
-  const lock = () => { if (locked() || paused() || !matchMedia('(pointer: fine)').matches) return; try { view.requestPointerLock?.()?.catch?.(() => {}); } catch {} };
+  const lock = () => { if (locked() || paused() || !mouse.matches) return; try { view.requestPointerLock?.()?.catch?.(() => {}); } catch {} };
+  // While you look around, the pointer is hidden and a dot marks the middle of the view. It comes
+  // back for a question, or when you press Esc.
+  let freed = false;
+  const mouse = matchMedia('(pointer: fine)');
+  const aiming = () => mouse.matches && !freed && !paused();
+  const update = () => stage.classList.toggle('aiming', aiming());
+  const capture = () => { freed = false; lock(); update(); };
   const typing = (e) => e.target.closest?.('input, textarea');
 
   listen(window, 'keydown', (e) => {
@@ -58,7 +65,7 @@ export function controls(visitor, view, stage, { onClick, onLeave, onEscape, pau
     if (typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.code === 'KeyX') return onLeave(); // the exit button can't be clicked while the mouse is steering
     if (!key) return;
-    if (!e.repeat) lock(); // walking on after Esc takes the mouse back
+    if (!e.repeat && !paused()) capture(); // walking on after Esc takes the mouse back
     visitor.keys.add(key);
     e.preventDefault();
   });
@@ -88,12 +95,16 @@ export function controls(visitor, view, stage, { onClick, onLeave, onEscape, pau
   });
   listen(document, 'pointerup', (e) => {
     if (drag?.id !== e.pointerId) return;
-    if (drag.moved < 6 && !onClick(locked() ? null : e) && e.pointerType === 'mouse' && !locked()) lock();
+    if (drag.moved < 6 && !onClick(e.pointerType === 'mouse' && aiming() ? null : e) && e.pointerType === 'mouse' && !paused()) capture();
     drag = null;
   });
   listen(document, 'pointercancel', () => { drag = null; });
   listen(document.documentElement, 'pointerleave', () => { visitor.turning = 0; });
-  listen(document, 'pointerlockchange', () => stage.classList.toggle('locked', locked()));
+  listen(document, 'pointerlockchange', () => {
+    if (locked() && paused()) document.exitPointerLock(); // a question opened in the meantime
+    else if (!paused()) freed = !locked();
+    update();
+  });
 
   // A thumb stick, which the stylesheet shows on touch screens.
   const stick = Object.assign(document.createElement('div'), { className: 'stick' }), knob = document.createElement('i');
@@ -114,13 +125,13 @@ export function controls(visitor, view, stage, { onClick, onLeave, onEscape, pau
   listen(stick, 'pointerup', release);
   listen(stick, 'pointercancel', release);
 
-  lock();
+  capture();
   const stop = () => {
     off.abort();
     stick.remove();
     visitor.keys.clear();
     if (locked()) document.exitPointerLock();
-    stage.classList.remove('locked');
+    stage.classList.remove('aiming');
   };
-  return { capture: lock, stop };
+  return { capture, update, stop };
 }

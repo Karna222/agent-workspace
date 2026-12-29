@@ -302,6 +302,7 @@ export class Scene {
     }
     const people = [...this.people.values()];
     this.doors.step(dt, people, this.visitor);
+    this.steering?.update();
     if (this.visitor && this.paused()) this.visitor.turning = 0;
     this.visitor?.step(Math.min(dt, 250) / 1000, this.doors, people);
     this.#meet();

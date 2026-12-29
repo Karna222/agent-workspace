@@ -37,12 +37,13 @@ kbd { margin-left: 6px; padding: 1px 8px 2px; white-space: nowrap; border-radius
 #view { position: absolute; inset: 0; }
 #view canvas { display: block; touch-action: none; cursor: grab; }
 #view canvas:active { cursor: grabbing; }
-.walking #view canvas, .walking #view canvas:active { cursor: crosshair; }
+.walking #view canvas, .walking #view canvas:active { cursor: default; }
+#stage #view.aiming canvas, #stage #view.aiming canvas:active, #view.aiming .tag { cursor: none; }
 .tools { position: absolute; left: 20px; bottom: 20px; z-index: 1; display: flex; flex-wrap: wrap; gap: 10px; }
 #overview { background: var(--paper); }
 #overview:hover { background: #fff; }
 .walking #empty { display: none; }
-.walking.locked::after { content: ""; position: absolute; inset: 0; width: 8px; height: 8px; margin: auto; border: 2px solid var(--ink); border-radius: 50%; background: #fff; pointer-events: none; }
+.aiming::after { content: ""; position: absolute; inset: 0; width: 8px; height: 8px; margin: auto; border: 2px solid var(--ink); border-radius: 50%; background: #fff; pointer-events: none; }
 #hint { position: absolute; left: 20px; bottom: 20px; width: min(430px, calc(100% - 40px)); margin: 0; padding: 10px 14px; border: 2px solid var(--ink); border-radius: 12px; background: var(--paper); font-size: 15px; pointer-events: none; }
 .stick { display: none; position: absolute; left: 18px; bottom: 18px; width: 112px; height: 112px; border: 2px solid var(--ink); border-radius: 50%; background: rgb(255 250 240 / .6); touch-action: none; }
 .stick i { position: absolute; inset: 0; width: 48px; height: 48px; margin: auto; border: 2px solid var(--ink); border-radius: 50%; background: var(--yellow); }
