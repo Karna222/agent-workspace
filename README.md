@@ -6,11 +6,13 @@ A 3D house where your AI agents live. Each one is a character with a name and a 
 | --- | --- |
 | Computer room | **Working.** At a desk to write or think, at the bookshelves to read and search files, at the server racks to run commands, on the phone to use the web or a connected service (MCP), and at the whiteboard to plan or brief a helper |
 | Front porch | **Waiting for you**: a permission, a question or a plan |
-| Everywhere else | On a break: playing in the game room, cooking, eating, watching TV, playing the piano, brushing their teeth, asleep in bed, or out in the garden |
+| Everywhere else | On a break: playing in the game room, cooking, eating, watching TV, playing the piano, brushing their teeth, asleep in bed, dancing garba, or out in the garden |
 
 Drag to look around, scroll or pinch to zoom, and right-drag to move. Walls that would block your view drop out of the way. Pick someone to follow them, see their recent steps, or rename them.
 
 Press **Walk around inside** to visit in first person. Walk with W A S D or the arrow keys, hold Shift to run, and move the mouse to look, with no need to click. On a phone, use the stick and drag to look. Press X or **Exit first person** to leave. Doors open for you, and people look up when you come close.
+
+Agents on a break sometimes start dancing **garba** round the lamp in the garden, and others join in. Press **Start garba**, or G, to call everyone who's free. They leave the circle as soon as they have work to do.
 
 ## Answer your agents
 
@@ -72,6 +74,7 @@ Claude Code ──hook──▶ hooks/office-hook.mjs ──POST──▶ server
 - `public/office.js`: the state. The server and the demo share it.
 - `public/plan.js`: the floor plan as plain data. Move furniture, add a room or invent an activity here.
 - `public/house.js` and `public/person.js`: the 3D models, all made in code. `public/scene.js` moves everyone around.
+- `public/garba.js`: the steps of the dance, and how someone joins a circle that's already moving.
 - `public/nav.js`: finds walking routes. `public/doors.js` opens and closes the doors, and `public/walk.js` is first person. The tests check that every spot can be reached.
 - `public/vendor/`: a copy of [Three.js](https://threejs.org) 0.188 (MIT), so there is nothing to install.
 - `npm test` runs the tests.
