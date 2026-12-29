@@ -186,6 +186,11 @@ export class Person {
     put(g, tube(0.013, 0.013, 0.14), mat('#e4572e'), 0, -0.02, 0);
     g = make('spoon', this.armR, 0, -0.34, 0.03);
     put(g, tube(0.012, 0.012, 0.26), mat('#c98d55'), 0, -0.08, 0); put(g, ball(0.032), mat('#c98d55'), 0, -0.21, 0, { sz: 0.5 });
+    g = make('cue', this.chest, -0.17, 0.56, 0.52);
+    g.rotation.x = -0.34; // level, although the player leans
+    put(g, tube(0.011, 0.018, 1.15), mat('#d9a05f', 0.4), 0, 0, 0, { rx: PI / 2 + 0.12 }); put(g, tube(0.02, 0.022, 0.36), mat('#3b2a52', 0.4), 0, 0.055, -0.45, { rx: PI / 2 + 0.12 });
+    g = make('dart', this.armR, 0, -0.34, 0.04);
+    put(g, tube(0.012, 0.012, 0.15), mat('#ffd23f', 0.3), 0, 0, 0, { rx: PI / 2 }); put(g, slab(0.055, 0.055, 0.05, 0.004), mat('#e4572e'), 0, 0, -0.08);
     g = make('can', this.armR, 0, -0.39, 0.08);
     put(g, tube(0.09, 0.1, 0.16), mat('#3fae8f', 0.4), 0, -0.05, 0); put(g, hoop(0.075, 0.013), mat('#3fae8f', 0.4), 0, 0.045, 0, { ry: PI / 2 }); put(g, tube(0.014, 0.024, 0.24), mat('#3fae8f', 0.4), 0, 0.01, 0.16, { rx: 1.05 }); put(g, tube(0.045, 0.02, 0.05), mat('#3fae8f', 0.4), 0, 0.075, 0.275, { rx: 1.05 });
     this.drops = Array.from({ length: 6 }, () => put(g, ball(0.013), mat('#8fdcff', 0.2), 0, 0, 0, { small: 1 }));
@@ -219,6 +224,7 @@ export class Person {
     this.legR.rotation.z = -this.legL.rotation.z;
     this.eyes.scale.y = want.asleep || blink ? 0.12 : 1;
     for (const [id, prop] of Object.entries(this.props)) prop.visible = id === want.hold || id === want.wear;
+    this.props.cue.position.z = 0.5 + (want.slide ?? 0);
     if (want.hold === 'can') this.drops.forEach((d, i) => { const f = (t * 1.6 + i / 6) % 1; d.position.set(sin(i * 5) * 0.03, 0.09 - f * f * 0.62, 0.3 + f * 0.17); });
   }
 }
@@ -227,6 +233,11 @@ export class Person {
 const POSES = {
   stand: (t) => ({ bob: sin(t * 2) * 0.005, look: sin(t * 0.5) * 0.35, armL: [sin(t) * 0.05, 0.13], armR: [-sin(t) * 0.05, 0.13] }),
   walk: (t) => { const s = sin(t * 10.5); return { legL: s * 0.75, legR: -s * 0.75, armL: [-s * 0.65, 0.14], armR: [s * 0.65, 0.14], bob: abs(cos(t * 10.5)) * 0.035 - 0.012, sway: cos(t * 10.5) * 0.03, lean: 0.06, hipTurn: s * 0.1 }; },
+  open: () => ({ lean: 0.12, armL: [-1.45, 0], armR: [-1.45, 0], legL: -0.18, legR: 0.18 }),
+  arcade: (t) => ({ lean: 0.09, nod: 0.08, sway: sin(t * 2.3) * 0.07, bob: abs(sin(t * 5)) * 0.012, armL: [-1.12 + sin(t * 7) * 0.08, 0.02 + cos(t * 5) * 0.1], armR: [-1.12 + sin(t * 21) * 0.07, 0.02] }),
+  pool: (t) => { const s = sin(t * 2.2) * (sin(t * 0.55) > 0 ? 0.09 : 0.02); return { lean: 0.42, nod: -0.3, slide: s, armL: [-2.15, -0.28], armR: [-1.35 - s * 3, 0.12], legL: -0.3, legR: 0.12, hold: 'cue' }; },
+  spin: (t) => ({ lean: 0.2, nod: 0.12, look: sin(t * 3) * 0.2, sway: sin(t * 4) * 0.05, armL: [-1.15 + sin(t * 9) * 0.2, 0.06], armR: [-1.15 + cos(t * 7) * 0.2, 0.06], bob: abs(sin(t * 6)) * 0.015 }),
+  darts: (t) => { const f = (t * 0.45) % 1, throwing = f > 0.72; return { lean: throwing ? 0.1 : -0.03, legL: -0.15, legR: 0.12, armL: [0.1, 0.14], armR: [throwing ? -1.45 : -2.35 + sin(t * 5) * 0.05, -0.04], hold: throwing ? null : 'dart' }; },
   type: (t) => ({ sit: true, lean: 0.1, nod: 0.05 + sin(t * 0.9) * 0.04, look: sin(t * 0.7) * 0.12, armL: [-1.18 + sin(t * 17) * 0.07, 0.02, -0.28], armR: [-1.18 + cos(t * 19) * 0.07, 0.02, -0.28], wear: 'headphones' }),
   think: (t) => ({ sit: true, lean: -0.03, nod: -0.16, look: sin(t * 0.6) * 0.4, cock: 0.13, armL: [-0.9, -0.3], armR: [-2.05, -0.32, 0.15] }),
   read: (t) => ({ nod: 0.3, look: sin(t * 1.4) * 0.12, armL: [-1.0, -0.22], armR: [-1.0, -0.22], hold: 'book', bob: sin(t * 2) * 0.004 }),

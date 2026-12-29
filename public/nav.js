@@ -1,6 +1,6 @@
 // Finds walking routes around walls and furniture.
 
-import { FURNITURE, GROUND, WALLS } from './plan.js';
+import { DOORS, FURNITURE, GROUND, WALLS } from './plan.js';
 
 const CELL = 0.25;
 const BODY = 0.2; // how close to a wall or table people walk
@@ -54,8 +54,31 @@ const clear = (x0, z0, x1, z1) => {
   return true;
 };
 
-/** Points to walk through to get from one place to another, or null if there is no way. */
+/**
+ * Points to walk through to get from one place to another, or null if there is no way.
+ * Doors are always met square on: up to the door, straight through the middle, and on.
+ */
 export function route(x0, z0, x1, z1) {
+  const path = walk(x0, z0, x1, z1);
+  if (!path) return null;
+  let [x, z] = [x0, z0];
+  for (const [nx, nz] of path) {
+    const d = DOORS.find((q) => {
+      const k = (q.z - z) / (nz - z);
+      return (z - q.z) * (nz - q.z) < 0 && Math.abs(x + (nx - x) * k - q.x) < q.width / 2;
+    });
+    if (d) {
+      const inside = d.z - d.width / 2 - 0.4, outside = d.z + 0.6;
+      const [near, far] = z < d.z ? [inside, outside] : [outside, inside];
+      const inDoorway = Math.abs(x0 - d.x) < d.width / 2 && z0 > inside && z0 < outside;
+      return [...(inDoorway ? [] : walk(x0, z0, d.x, near)), [d.x, far], ...route(d.x, far, x1, z1)];
+    }
+    [x, z] = [nx, nz];
+  }
+  return path;
+}
+
+function walk(x0, z0, x1, z1) {
   const from = nearestFree(x0, z0).cell, to = nearestFree(x1, z1).cell;
   const cost = new Float32Array(free.length).fill(Infinity);
   const prev = new Int32Array(free.length).fill(-1);

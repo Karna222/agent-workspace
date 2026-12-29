@@ -3,6 +3,7 @@
 import * as T from './vendor/three.module.js';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { RoomEnvironment } from './vendor/RoomEnvironment.js';
+import { Doors, doorAhead } from './doors.js';
 import { buildHouse, setScreen } from './house.js';
 import { route } from './nav.js';
 import { Person, lookFor } from './person.js';
@@ -10,7 +11,7 @@ import { GATE, LIFE, STROLL, WORK, roomAt } from './plan.js';
 
 const SPEED = 3.1; // metres a second
 const SETTLE = 1800; // stay at least this long, so quick tool calls don't cause jitter
-const VIEW = { target: [1.1, 0, 1.0], from: [0.33, 0.93, 1.02] };
+const VIEW = { target: [3.2, 0, 0.9], from: [0.33, 0.93, 1.02] };
 
 export class Scene {
   constructor(stage, { onPick, onChange }) {
@@ -38,20 +39,21 @@ export class Scene {
     this.scene.environmentIntensity = 0.34;
     this.scene.add(new T.HemisphereLight('#e4f3ff', '#d9b98c', 1.15));
     const sun = new T.DirectionalLight('#ffe6bd', 2.9);
-    sun.position.set(13, 21, 12);
-    sun.target.position.set(1.5, 0, 1);
+    sun.position.set(15.2, 21, 12);
+    sun.target.position.set(3.7, 0, 1);
     sun.castShadow = true;
     sun.shadow.mapSize.setScalar(innerWidth < 900 ? 2048 : 4096);
-    Object.assign(sun.shadow.camera, { left: -21, right: 21, top: 19, bottom: -19, near: 4, far: 52 });
+    Object.assign(sun.shadow.camera, { left: -22.5, right: 22.5, top: 20, bottom: -20, near: 4, far: 52 });
     sun.shadow.normalBias = 0.035;
     sun.shadow.bias = -0.0004;
     sun.shadow.radius = 2.5;
     this.scene.add(sun, sun.target);
     this.house = buildHouse(this.scene);
+    this.doors = new Doors();
 
     this.camera = new T.PerspectiveCamera(26, 1, 1, 160);
     const c = (this.controls = new OrbitControls(this.camera, r.domElement));
-    Object.assign(c, { enableDamping: true, dampingFactor: 0.08, minDistance: 9, maxDistance: 78, minPolarAngle: 0.15, maxPolarAngle: 1.36, zoomSpeed: 0.8 });
+    Object.assign(c, { enableDamping: true, dampingFactor: 0.08, minDistance: 9, maxDistance: 92, minPolarAngle: 0.15, maxPolarAngle: 1.36, zoomSpeed: 0.8 });
     c.mouseButtons = { LEFT: T.MOUSE.ROTATE, MIDDLE: T.MOUSE.DOLLY, RIGHT: T.MOUSE.PAN };
     c.addEventListener('start', () => { this.flight = null; this.follow = false; });
 
@@ -114,7 +116,7 @@ export class Scene {
     this.follow = false;
     const wide = this.camera.aspect;
     // Fit the whole plot, or on a narrow screen most of the house.
-    const distance = wide > 1.35 ? 50 : wide > 1 ? 58 : 62;
+    const distance = wide > 1.35 ? 54 : wide > 1 ? 62 : 84;
     const from = new T.Vector3(...VIEW.from).normalize().multiplyScalar(distance);
     this.#fly(new T.Vector3(...VIEW.target), from, now);
   }
@@ -220,7 +222,14 @@ export class Scene {
       }
       let left = jump ? Infinity : ((p.goal === 'walk' ? 1.5 : SPEED) * dt) / 1000;
       let aim = null;
+      p.held = false;
       while (p.path.length && left > 0) {
+        const door = jump ? -1 : doorAhead(p);
+        if (door >= 0 && !this.doors.isOpen(door)) { // stop and open it first
+          p.held = true;
+          aim = p.path[0][1] < p.z ? Math.PI : 0;
+          break;
+        }
         const [x, z] = p.path[0], dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz);
         if (d > 0.02) aim = Math.atan2(dx, dz);
         if (d <= left) {
@@ -241,6 +250,7 @@ export class Scene {
       }
       if (p.leaving && p.goal === 'gate' && !p.path.length) this.#remove(id, p);
     }
+    this.doors.step(dt, [...this.people.values()]);
   }
 
   #remove(id, p) {
@@ -253,6 +263,7 @@ export class Scene {
   // ---- drawing ----
 
   #poseOf(p) {
+    if (p.held) return 'open';
     if (p.path.length) return 'walk';
     if (p.goal === 'desk' && p.spot.pose === 'type' && p.agent.status !== 'working') return 'think';
     return p.goal === 'walk' ? 'stand' : p.spot?.pose ?? 'stand';
@@ -262,17 +273,21 @@ export class Scene {
     const t = now / 1000, still = this.still.matches;
     const typing = new Set();
     this.house.busyRacks = false;
+    this.house.playing = new Set();
     for (const p of this.people.values()) {
       const pose = this.#poseOf(p);
       p.body.root.position.set(p.x, 0.01, p.z);
       p.body.root.rotation.y = p.face;
       p.body.pose(pose, t + p.seed, dt, { y: p.spot?.y, still });
+      if (!p.path.length) this.house.playing.add(p.goal);
       if (!p.path.length && p.goal === 'desk') typing.add(p.spots.desk);
       if (!p.path.length && p.goal === 'terminal' && p.agent.status === 'working') this.house.busyRacks = true;
     }
     this.house.screens.forEach((s, i) => setScreen(s, typing.has(i)));
     if (!still || !this.drawnOnce) for (const f of this.house.live) f(t, this.house);
     this.drawnOnce = true;
+
+    this.house.doors.forEach((swing, i) => swing(this.doors.state[i].open));
 
     // Tall walls drop when they stand between you and the rooms.
     const { x, z } = this.camera.position.clone().sub(this.controls.target).setY(0).normalize();
