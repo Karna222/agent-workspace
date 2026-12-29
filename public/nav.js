@@ -35,6 +35,49 @@ for (let c = 0; c < free.length; c++) {
   if (cx(c) < GROUND.x0 + 0.6 || cx(c) > GROUND.x1 - 0.6 || cz(c) < GROUND.z0 + 0.6 || cz(c) > GROUND.z1 - 0.2) free[c] = 0;
 }
 
+// The same obstacles at their exact size, for someone walking freely: [x0, x1, z0, z1].
+const WALL_BOXES = WALLS.flatMap((w) => pieces(w, w.doors).map(([a, b]) => (w.along === 'x' ? [a, b, w.at - 0.12, w.at + 0.12] : [w.at - 0.12, w.at + 0.12, a, b])));
+const BOXES = [...WALL_BOXES, ...FURNITURE.filter((f) => f[4]).map(([, x, z, , w, d]) => [x - w / 2, x + w / 2, z - d / 2, z + d / 2])];
+const SHOULDERS = 0.22;
+
+/** Move by (dx, dz), sliding along whatever is in the way. `extra` is more boxes, `people` other walkers. */
+export function push(x0, z0, dx, dz, extra = [], people = []) {
+  let x = Math.max(GROUND.x0 + 0.6, Math.min(GROUND.x1 - 0.6, x0 + dx));
+  let z = Math.max(GROUND.z0 + 0.6, Math.min(GROUND.z1 - 0.6, z0 + dz));
+  for (const p of people) { // people give way: this never traps you
+    const ex = x - p.x, ez = z - p.z, d = Math.hypot(ex, ez), room = 0.42;
+    if (d < room && d > 0.001) { x += (ex / d) * (room - d) * 0.5; z += (ez / d) * (room - d) * 0.5; }
+  }
+  const boxes = extra.length ? [...BOXES, ...extra] : BOXES;
+  let hit = true;
+  for (let i = 0; i < 4 && hit; i++) {
+    hit = false;
+    for (const [a, b, c, d] of boxes) {
+      const nx = Math.max(a, Math.min(b, x)), nz = Math.max(c, Math.min(d, z)), ex = x - nx, ez = z - nz, far = Math.hypot(ex, ez);
+      if (far >= SHOULDERS - 1e-6) continue;
+      if (far < 1e-6) return [x0, z0]; // right inside something: stay put
+      x = nx + (ex / far) * SHOULDERS;
+      z = nz + (ez / far) * SHOULDERS;
+      hit = true;
+    }
+  }
+  return hit ? [x0, z0] : [x, z];
+}
+
+/** Can you see from one point to another, or is there a wall (or a shut door) between them? */
+export function inSight(x0, z0, x1, z1, shut = []) {
+  return ![...WALL_BOXES, ...shut].some(([a, b, c, d]) => {
+    let from = 0, to = 1;
+    for (const [p, q, lo, hi] of [[x0, x1, a, b], [z0, z1, c, d]]) {
+      if (Math.abs(q - p) < 1e-9) { if (p < lo || p > hi) return false; continue; }
+      const s = (lo - p) / (q - p), t = (hi - p) / (q - p);
+      from = Math.max(from, Math.min(s, t));
+      to = Math.min(to, Math.max(s, t));
+    }
+    return from < to;
+  });
+}
+
 export function nearestFree(x, z) {
   let best = -1, score = Infinity;
   for (let c = 0; c < free.length; c++) {

@@ -18,11 +18,13 @@ export class Doors {
 
   isOpen(i) { return this.state[i].open > 0.85; }
 
-  step(dt, people) {
+  /** `visitor` is you, in first person. Doors open by themselves as you come up to them. */
+  step(dt, people, visitor) {
     DOORS.forEach((d, i) => {
       const s = this.state[i];
       // Never close on anyone: doors swing inwards, so keep the space inside clear too.
-      const busy = people.some((p) => doorAhead(p) === i || (beside(d, p.x) && p.z > d.z - d.width / 2 - 0.3 && p.z < d.z + 0.45));
+      const busy = people.some((p) => doorAhead(p) === i || (beside(d, p.x) && p.z > d.z - d.width / 2 - 0.3 && p.z < d.z + 0.45)) ||
+        Boolean(visitor && Math.abs(visitor.x - d.x) < d.width / 2 + 0.3 && Math.abs(visitor.z - d.z) < 1.6);
       s.left = busy ? 0 : s.left + dt;
       if (busy) s.open = Math.min(1, s.open + dt / OPENING);
       else if (s.left > LINGER) s.open = Math.max(0, s.open - dt / CLOSING);

@@ -19,7 +19,11 @@
 
   <section id="stage" aria-label="House view">
     <div id="view"></div>
-    <button id="overview" type="button">Show whole house</button>
+    <div class="tools">
+      <button id="overview" type="button">Show whole house</button>
+      <button id="walk" type="button">Walk around inside</button>
+    </div>
+    <p id="hint" hidden></p>
     <div id="empty" hidden>
       <h2>Nobody’s home yet</h2>
       <p>In this project’s folder, run <code>npm run connect</code> once. Then start a new Claude Code session anywhere on this computer and it will walk up the path.</p>

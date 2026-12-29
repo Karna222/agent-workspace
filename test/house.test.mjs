@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Doors, doorAhead } from '../public/doors.js';
-import { nearestFree, route } from '../public/nav.js';
+import { inSight, nearestFree, push, route } from '../public/nav.js';
 import { DOORS, FURNITURE, GATE, LIFE, ROOMS, STROLL, WORK, roomAt } from '../public/plan.js';
+import { Visitor } from '../public/walk.js';
 
 const spots = [
   ...Object.entries(WORK).flatMap(([id, list]) => list.map((s, i) => [`${id} ${i}`, s])),
@@ -88,4 +89,56 @@ test('nobody stops in a doorway, and the game room has things to play', () => {
   for (const [name, s] of spots) for (const d of DOORS) assert.ok(Math.abs(s.x - d.x) > d.width / 2 || Math.abs(s.z - d.z) > 1, `${name} blocks the ${d.id} door`);
   const games = LIFE.filter((l) => roomAt(l.spots[0].x, l.spots[0].z).id === 'games');
   assert.equal(games.length, 5);
+});
+
+// Steers a first-person visitor along a route with the "forward" key held down.
+function visit(v, doors, x1, z1) {
+  const path = route(v.x, v.z, x1, z1);
+  v.keys.add('forward');
+  for (let ms = 0; path.length && ms < 60_000; ms += 16) {
+    const [x, z] = path[0];
+    if (Math.hypot(x - v.x, z - v.z) < 0.12) { path.shift(); continue; }
+    v.yaw = Math.atan2(-(x - v.x), -(z - v.z));
+    v.step(0.016, doors);
+    doors.step(16, [], v);
+  }
+  v.keys.clear();
+  return path.length === 0;
+}
+
+test('in first person you can walk from the front path into every room and back out', () => {
+  const v = new Visitor(), doors = new Doors();
+  for (const [x, z, room] of [[-8.3, -6.4, 'kitchen'], [3, -2.4, 'computers'], [9.5, -4.5, 'bathroom'], [-7.9, 2.6, 'living'], [3.1, 3.4, 'bed1'], [8.8, 3.4, 'bed2'], [14.5, -2.2, 'games'], [13.7, 4, 'garden'], [-0.75, 10, 'garden']]) {
+    assert.ok(visit(v, doors, x, z), `stuck on the way to the ${room}, at ${v.x.toFixed(2)}, ${v.z.toFixed(2)}`);
+    assert.equal(roomAt(v.x, v.z).id, room);
+  }
+});
+
+test('in first person you cannot walk through walls, furniture or shut doors, even on slow frames', () => {
+  for (const dt of [0.016, 0.25]) {
+    const v = Object.assign(new Visitor(), { x: 4, z: 9, yaw: 0 }); // straight at the bedroom wall
+    v.keys.add('forward').add('run');
+    for (let i = 0; i < 200; i++) v.step(dt);
+    assert.ok(v.z > 6.3, `went through the wall to ${v.z}`);
+    const w = Object.assign(new Visitor(), { x: -0.75, yaw: 0 }), shut = new Doors(); // the doors never get to open here
+    w.keys.add('forward');
+    for (let i = 0; i < 200; i++) w.step(dt, shut);
+    assert.ok(w.z > 6.2, `went through the shut door to ${w.z}`);
+  }
+  // Wander at random for a while: never end up inside a wall or outside the fence.
+  const v = Object.assign(new Visitor(), { x: 0, z: 0 });
+  v.keys.add('forward').add('run');
+  for (let i = 0; i < 6000; i++) {
+    v.yaw += Math.sin(i * 1.7) * 0.4;
+    v.step(0.05);
+    const [x, z] = push(v.x, v.z, 0, 0);
+    assert.ok(Math.hypot(x - v.x, z - v.z) < 1e-3, `overlapping something at ${v.x}, ${v.z}`);
+  }
+});
+
+test('walls block the view, and doorways do not', () => {
+  assert.equal(inSight(-8, -5, 0, -5), false);
+  assert.equal(inSight(-0.75, 3, -0.75, -2), true);
+  assert.equal(inSight(-0.75, 9, -0.75, 3), true);
+  assert.equal(inSight(-0.75, 9, -0.75, 3, [[-1.55, 0.05, 5.95, 6.05]]), false);
 });
