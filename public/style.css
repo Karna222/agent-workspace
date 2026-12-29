@@ -37,6 +37,7 @@ kbd { margin-left: 6px; padding: 1px 8px 2px; white-space: nowrap; border-radius
 #view { position: absolute; inset: 0; }
 #view canvas { display: block; touch-action: none; cursor: grab; }
 #view canvas:active { cursor: grabbing; }
+.walking #view canvas, .walking #view canvas:active { cursor: crosshair; }
 .tools { position: absolute; left: 20px; bottom: 20px; z-index: 1; display: flex; flex-wrap: wrap; gap: 10px; }
 #overview { background: var(--paper); }
 #overview:hover { background: #fff; }

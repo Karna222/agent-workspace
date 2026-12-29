@@ -13,7 +13,8 @@ let selected = null;
 let scene = null;
 try {
   scene = new Scene($('view'), { onPick: select, onChange: () => setTimeout(render), 
-    onLeave: () => walk(false), onEscape: () => ($('talk').hidden ? walk(false) : select(null)), onNear: near });
+    onLeave: () => walk(false), onEscape: () => ($('talk').hidden ? walk(false) : select(null)), onNear: near,
+    paused: () => !$('talk').hidden });
 } catch (err) { // no 3D graphics here: the list still works
   console.error(err);
   $('view').textContent = 'This browser can’t draw 3D graphics, but the list still shows what everyone is doing.';
@@ -65,7 +66,7 @@ async function renderTalk(agent) {
   $('talk-name').textContent = agent?.name ?? '';
   if (id === shown) return;
   shown = id;
-  if (!id) return;
+  if (!id) { if (!document.activeElement?.matches('#card input')) scene?.capture(); return; }
   document.exitPointerLock?.();
   $('hint').hidden = true;
   $('talk-title').textContent = agent.doing;
@@ -205,7 +206,7 @@ function walk(on) {
   $('hint').hidden = true;
   if (on) say(touch
     ? 'Use the stick to walk and drag to look. Tap someone to see what they’re doing.'
-    : 'Walk with W A S D or the arrow keys, and hold Shift to run. Click the view to look with the mouse. Click someone to see what they’re doing. Press X to exit, or Esc to free the mouse.', 14_000);
+    : 'Walk with W A S D or the arrow keys, and hold Shift to run. Move the mouse to look. Click someone to see what they’re doing. Press X to exit, or Esc to free the mouse.', 14_000);
   if (on) scene.walk(); else scene.leave();
 }
 $('close').onclick = () => select(null);

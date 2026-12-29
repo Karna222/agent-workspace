@@ -15,9 +15,9 @@ const SETTLE = 1800; // stay at least this long, so quick tool calls don't cause
 const VIEW = { target: [3.2, 0, 0.9], from: [0.33, 0.93, 1.02] };
 
 export class Scene {
-  constructor(stage, { onPick, onChange, onLeave, onEscape, onNear }) {
+  constructor(stage, { onPick, onChange, onLeave, onEscape, onNear, paused }) {
     this.stage = stage;
-    Object.assign(this, { onLeave, onEscape, onNear });
+    Object.assign(this, { onLeave, onEscape, onNear, paused });
     this.near = null; // someone beside you, on foot, who needs an answer
     this.onChange = onChange;
     this.people = new Map();
@@ -128,17 +128,22 @@ export class Scene {
     this.house.outlook.visible = true;
     this.scene.fog = new T.Fog('#dff0ee', 45, 135);
     this.#lens();
-    this.release = controls(this.visitor, this.renderer.domElement, this.stage, {
+    this.steering = controls(this.visitor, this.renderer.domElement, this.stage, {
       onClick: (e) => { const id = this.#at(e); if (id) this.pick(id); return id; },
       onLeave: () => this.onLeave(),
       onEscape: () => this.onEscape(),
+      paused: this.paused,
     });
   }
+
+  /** Let the mouse look around again, after it was needed for something else. */
+  capture() { this.steering?.capture(); }
 
   /** Back to looking at the house from above. */
   leave() {
     if (!this.visitor) return;
-    this.release();
+    this.steering.stop();
+    this.steering = null;
     this.visitor = null;
     this.#meet();
     this.house.outlook.visible = false;
@@ -297,6 +302,7 @@ export class Scene {
     }
     const people = [...this.people.values()];
     this.doors.step(dt, people, this.visitor);
+    if (this.visitor && this.paused()) this.visitor.turning = 0;
     this.visitor?.step(Math.min(dt, 250) / 1000, this.doors, people);
     this.#meet();
   }

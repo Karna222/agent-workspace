@@ -5,7 +5,7 @@ import { push } from './nav.js';
 import { DOORS, GATE } from './plan.js';
 
 export const EYES = 1.34; // a little taller than the agents
-const WALK = 2.7, RUN = 4.8, TURN = 2.2, LOOK = 0.0024;
+const WALK = 2.7, RUN = 4.8, TURN = 2.2, LOOK = 0.0024, EDGE = 0.12;
 const KEYS = {
   KeyW: 'forward', ArrowUp: 'forward', KeyS: 'back', ArrowDown: 'back', KeyA: 'left', KeyD: 'right',
   ArrowLeft: 'turnLeft', ArrowRight: 'turnRight', ShiftLeft: 'run', ShiftRight: 'run',
@@ -19,6 +19,7 @@ export class Visitor {
   pitch = 0;
   keys = new Set();
   stick = [0, 0]; // touch: right, forward
+  turning = 0; // mouse resting at the edge of the view: 1 turns left, -1 right
 
   look(dx, dy) {
     this.yaw -= dx * LOOK;
@@ -27,7 +28,7 @@ export class Visitor {
 
   step(dt, doors = new Doors(), people = []) {
     const on = (k) => (this.keys.has(k) ? 1 : 0);
-    this.yaw += (on('turnLeft') - on('turnRight')) * TURN * dt;
+    this.yaw += (on('turnLeft') - on('turnRight') + this.turning) * TURN * dt;
     let side = on('right') - on('left') + this.stick[0], ahead = on('forward') - on('back') + this.stick[1];
     const size = Math.hypot(side, ahead);
     if (size > 1) { side /= size; ahead /= size; }
@@ -41,12 +42,14 @@ export class Visitor {
   }
 }
 
-/** Connects the visitor to the keyboard, mouse and touch. Returns a function that disconnects it. */
-export function controls(visitor, view, stage, { onClick, onLeave, onEscape }) {
+/** Connects the visitor to the keyboard, mouse and touch. `paused` says when to leave the mouse alone.
+ * Returns { capture, stop }. */
+export function controls(visitor, view, stage, { onClick, onLeave, onEscape, paused }) {
   const off = new AbortController(), listen = (target, type, f, o = {}) => target.addEventListener(type, f, { ...o, signal: off.signal });
   const locked = () => document.pointerLockElement === view;
-  // Not every browser or embedded page allows this. Dragging to look works either way.
-  const lock = () => { try { view.requestPointerLock?.()?.catch?.(() => {}); } catch {} };
+  // Hides the pointer, so you can keep turning forever. Not every browser or embedded page
+  // allows it. Without it, moving the mouse still looks around, and its edges keep you turning.
+  const lock = () => { if (locked() || paused() || !matchMedia('(pointer: fine)').matches) return; try { view.requestPointerLock?.()?.catch?.(() => {}); } catch {} };
   const typing = (e) => e.target.closest?.('input, textarea');
 
   listen(window, 'keydown', (e) => {
@@ -55,11 +58,12 @@ export function controls(visitor, view, stage, { onClick, onLeave, onEscape }) {
     if (typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.code === 'KeyX') return onLeave(); // the exit button can't be clicked while the mouse is steering
     if (!key) return;
+    if (!e.repeat) lock(); // walking on after Esc takes the mouse back
     visitor.keys.add(key);
     e.preventDefault();
   });
   listen(window, 'keyup', (e) => visitor.keys.delete(KEYS[e.code]));
-  listen(window, 'blur', () => visitor.keys.clear());
+  listen(window, 'blur', () => { visitor.keys.clear(); visitor.turning = 0; });
 
   let drag = null;
   listen(view, 'pointerdown', (e) => {
@@ -67,10 +71,19 @@ export function controls(visitor, view, stage, { onClick, onLeave, onEscape }) {
     if (!locked()) view.setPointerCapture(e.pointerId);
   });
   listen(document, 'pointermove', (e) => {
+    visitor.turning = 0;
     if (locked()) return visitor.look(e.movementX, e.movementY);
+    const dx = e.clientX - (drag?.x ?? 0), dy = e.clientY - (drag?.y ?? 0);
+    if (e.pointerType === 'mouse') {
+      const over = e.target === view || e.target.closest?.('.tags');
+      if (over && !paused()) {
+        visitor.look(e.movementX * 1.6, e.movementY * 1.6);
+        const box = view.getBoundingClientRect(), x = (e.clientX - box.left) / box.width;
+        visitor.turning = Math.max(0, 1 - x / EDGE) - Math.max(0, 1 - (1 - x) / EDGE);
+      }
+    }
     if (!drag || drag.id !== e.pointerId) return;
-    const dx = e.clientX - drag.x, dy = e.clientY - drag.y, k = e.pointerType === 'touch' ? 2.6 : 1.8;
-    visitor.look(-dx * k, -dy * k); // drag the view, as in a street map
+    if (e.pointerType !== 'mouse') visitor.look(-dx * 2.6, -dy * 2.6); // drag the view, as in a street map
     Object.assign(drag, { x: e.clientX, y: e.clientY, moved: drag.moved + Math.abs(dx) + Math.abs(dy) });
   });
   listen(document, 'pointerup', (e) => {
@@ -79,6 +92,7 @@ export function controls(visitor, view, stage, { onClick, onLeave, onEscape }) {
     drag = null;
   });
   listen(document, 'pointercancel', () => { drag = null; });
+  listen(document.documentElement, 'pointerleave', () => { visitor.turning = 0; });
   listen(document, 'pointerlockchange', () => stage.classList.toggle('locked', locked()));
 
   // A thumb stick, which the stylesheet shows on touch screens.
@@ -100,12 +114,13 @@ export function controls(visitor, view, stage, { onClick, onLeave, onEscape }) {
   listen(stick, 'pointerup', release);
   listen(stick, 'pointercancel', release);
 
-  if (matchMedia('(pointer: fine)').matches) lock();
-  return () => {
+  lock();
+  const stop = () => {
     off.abort();
     stick.remove();
     visitor.keys.clear();
     if (locked()) document.exitPointerLock();
     stage.classList.remove('locked');
   };
+  return { capture: lock, stop };
 }
