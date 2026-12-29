@@ -3,6 +3,7 @@
 
 import * as T from './vendor/three.module.js';
 import { RoundedBoxGeometry } from './vendor/RoundedBoxGeometry.js';
+import { beatAt } from './garba.js';
 import { hash } from './office.js';
 
 const { PI, sin, cos, abs } = Math;
@@ -11,6 +12,7 @@ const SKIN = ['#fbd9bd', '#f0bd96', '#d99b6c', '#a86c45', '#774a31'];
 const HAIR = ['#2b2230', '#5a3420', '#b05a2a', '#edbd55', '#e6e0d8', '#c23b4a', '#3c7f9c', '#ef8fb0'];
 const TROUSERS = ['#3d4a73', '#7a5a45', '#4a4458', '#5f7f8f', '#c9a36b'];
 const SHOES = ['#ffffff', '#2b2740', '#e4572e', '#ffd23f'];
+const FESTIVE = ['#d81e5b', '#f59a0c', '#0f9d8a', '#7b3fc4', '#1f62d6', '#c8261c'];
 const HAIRSTYLES = 8, INK = '#2b2233';
 
 export function lookFor(agent) {
@@ -18,7 +20,7 @@ export function lookFor(agent) {
   return {
     skin: SKIN[h % 5], hair: HAIR[(h >>> 4) % 8], style: (h >>> 8) % HAIRSTYLES, outfit: (h >>> 12) % 4,
     trousers: TROUSERS[(h >>> 16) % 5], shoes: SHOES[(h >>> 19) % 4], glasses: (h >>> 22) % 4 === 0,
-    top: TEAMS[agent.team % TEAMS.length], helper: Boolean(agent.lead),
+    top: TEAMS[agent.team % TEAMS.length], festive: FESTIVE[(h >>> 24) % 6], long: (h >>> 27) % 2 === 0, helper: Boolean(agent.lead),
   };
 }
 
@@ -170,7 +172,7 @@ export class Person {
   }
 
   // Things people hold or wear. Only the ones a pose asks for are shown.
-  #props({ top }) {
+  #props({ top, festive, long }) {
     const p = (this.props = {}), white = mat('#fffaf2'), ink = mat(INK, 0.4);
     const make = (name, parent, x, y, z) => { p[name] = joint(parent, x, y, z); p[name].visible = false; return p[name]; };
     let g = make('book', this.chest, 0, 0.17, 0.33);
@@ -196,6 +198,24 @@ export class Person {
     this.drops = Array.from({ length: 6 }, () => put(g, ball(0.013), mat('#8fdcff', 0.2), 0, 0, 0, { small: 1 }));
     g = make('headphones', this.head, 0, 0.27, 0);
     put(g, hoop(0.335, 0.024, PI), ink, 0, 0, -0.01); for (const s of [-1, 1]) put(g, tube(0.082, 0.082, 0.07), mat(top, 0.4), s * 0.325, -0.02, 0, { rz: PI / 2 });
+    // For garba: a chaniya (long skirt) or a kediyu (short flared top), with gold borders and little mirrors.
+    g = make('skirt', this.hips, 0, 0, 0);
+    const cloth = mat(long ? festive : '#fff6e6'), trim = mat(long ? '#fff6e6' : festive), gold = mat('#ffc62e', 0.35), mirror = mat('#e8f7ff', 0.08);
+    const hem = long ? -0.3 : -0.1, wide = long ? 0.42 : 0.37, at = (k) => 0.2 + (wide - 0.2) * k ** 1.25, down = (k) => 0.09 + (hem - 0.09) * k;
+    put(g, geo(`skirt${long}`, () => {
+      const s = new T.LatheGeometry(Array.from({ length: 13 }, (_, i) => new T.Vector2(at(1 - i / 12), down(1 - i / 12))), 72), v = s.attributes.position;
+      for (let i = 0; i < v.count; i++) { // pleats, deeper towards the hem
+        const k = (0.09 - v.getY(i)) / (0.09 - hem), f = 1 + 0.045 * k * cos(Math.atan2(v.getX(i), v.getZ(i)) * 18);
+        v.setXYZ(i, v.getX(i) * f, v.getY(i), v.getZ(i) * f);
+      }
+      s.computeVertexNormals();
+      return s;
+    }), cloth);
+    for (const [k, r, m] of [[1, 0.014, gold], [0.86, 0.017, trim], [0.72, 0.009, gold]]) put(g, hoop(at(k) + 0.006, r), m, 0, down(k), 0, { rx: PI / 2, small: 1 });
+    for (let i = 0; i < 12; i++) { const a = (i / 12) * PI * 2, r = at(0.52) + 0.008; put(g, ball(0.017), i % 2 ? mirror : gold, sin(a) * r, down(0.52), cos(a) * r, { small: 1 }); }
+    g = make('sash', this.chest, 0, 0.21, 0); // the dupatta, over one shoulder
+    put(g, hoop(0.235, 0.024), long ? trim : cloth, 0, 0, 0, { rx: PI / 2, ry: 0.72, sz: 1.5, sy: 0.86 });
+    put(g, hoop(0.243, 0.009), gold, 0, 0, 0, { rx: PI / 2, ry: 0.72, sz: 1.5, sy: 0.86, small: 1 });
     g = make('blanket', this.hips, 0, 0.08, 0.1);
     put(g, slab(0.92, 0.95, 0.24, 0.11), mat(top), 0, -0.2, 0); put(g, slab(0.94, 0.16, 0.26, 0.075), white, 0, 0.24, 0.005);
   }
@@ -223,11 +243,16 @@ export class Person {
     this.legL.rotation.z = go('lz', want.sit ? 0.09 : 0.02);
     this.legR.rotation.z = -this.legL.rotation.z;
     this.eyes.scale.y = want.asleep || blink ? 0.12 : 1;
-    for (const [id, prop] of Object.entries(this.props)) prop.visible = id === want.hold || id === want.wear;
+    for (const [id, prop] of Object.entries(this.props)) prop.visible = id === want.hold || Boolean(want.wear?.includes(id));
+    const flare = go('flare', want.flare ?? 0); // skirts fly out in a spin
+    this.props.skirt.scale.set(1 + flare * 0.24, 1 - flare * 0.22, 1 + flare * 0.24);
     this.props.cue.position.z = 0.5 + (want.slide ?? 0);
     if (want.hold === 'can') this.drops.forEach((d, i) => { const f = (t * 1.6 + i / 6) % 1; d.position.set(sin(i * 5) * 0.03, 0.09 - f * f * 0.62, 0.3 + f * 0.17); });
   }
 }
+
+// Hands meet on every beat.
+const clap = (b) => { const k = abs(cos(b * PI)) ** 3; return { bob: (1 - k) * 0.03, armL: [-1.3, -0.05 - k * 0.72], armR: [-1.3, -0.05 - k * 0.72] }; };
 
 // Arms are [swing, spread, turn]: swing -1.57 points straight ahead, -3.1 straight up.
 const POSES = {
@@ -238,7 +263,7 @@ const POSES = {
   pool: (t) => { const s = sin(t * 2.2) * (sin(t * 0.55) > 0 ? 0.09 : 0.02); return { lean: 0.42, nod: -0.3, slide: s, armL: [-2.15, -0.28], armR: [-1.35 - s * 3, 0.12], legL: -0.3, legR: 0.12, hold: 'cue' }; },
   spin: (t) => ({ lean: 0.2, nod: 0.12, look: sin(t * 3) * 0.2, sway: sin(t * 4) * 0.05, armL: [-1.15 + sin(t * 9) * 0.2, 0.06], armR: [-1.15 + cos(t * 7) * 0.2, 0.06], bob: abs(sin(t * 6)) * 0.015 }),
   darts: (t) => { const f = (t * 0.45) % 1, throwing = f > 0.72; return { lean: throwing ? 0.1 : -0.03, legL: -0.15, legR: 0.12, armL: [0.1, 0.14], armR: [throwing ? -1.45 : -2.35 + sin(t * 5) * 0.05, -0.04], hold: throwing ? null : 'dart' }; },
-  type: (t) => ({ sit: true, lean: 0.1, nod: 0.05 + sin(t * 0.9) * 0.04, look: sin(t * 0.7) * 0.12, armL: [-1.18 + sin(t * 17) * 0.07, 0.02, -0.28], armR: [-1.18 + cos(t * 19) * 0.07, 0.02, -0.28], wear: 'headphones' }),
+  type: (t) => ({ sit: true, lean: 0.1, nod: 0.05 + sin(t * 0.9) * 0.04, look: sin(t * 0.7) * 0.12, armL: [-1.18 + sin(t * 17) * 0.07, 0.02, -0.28], armR: [-1.18 + cos(t * 19) * 0.07, 0.02, -0.28], wear: ['headphones'] }),
   think: (t) => ({ sit: true, lean: -0.03, nod: -0.16, look: sin(t * 0.6) * 0.4, cock: 0.13, armL: [-0.9, -0.3], armR: [-2.05, -0.32, 0.15] }),
   read: (t) => ({ nod: 0.3, look: sin(t * 1.4) * 0.12, armL: [-1.0, -0.22], armR: [-1.0, -0.22], hold: 'book', bob: sin(t * 2) * 0.004 }),
   readSit: (t) => ({ sit: true, lean: -0.2, nod: 0.36, look: sin(t * 1.4) * 0.12, armL: [-0.95, -0.22], armR: [-0.95, -0.22], hold: 'book' }),
@@ -253,6 +278,16 @@ const POSES = {
   brush: (t) => ({ nod: -0.03, armL: [-0.3, 0.1], armR: [-1.95 + sin(t * 13) * 0.06, -0.42, 0.2 + sin(t * 13) * 0.12], hold: 'brush' }),
   water: (t) => ({ nod: 0.25, look: sin(t * 0.8) * 0.25, armL: [0, 0.14], armR: [-1.05, 0.02 + sin(t * 0.8) * 0.12], hold: 'can' }),
   dance: (t) => { const s = sin(t * 6); return { bob: abs(s) * 0.06, sway: s * 0.14, hipTurn: s * 0.35, cock: -s * 0.15, armL: [-0.7 - s * 0.7, 1.0 + s * 0.8], armR: [-0.7 + s * 0.7, 1.0 - s * 0.8], legL: Math.max(0, s) * -0.45, legR: Math.max(0, -s) * -0.45 }; },
+  garba: (t) => {
+    const b = beatAt(t), wear = ['skirt', 'sash'], s = sin(b * PI);
+    if (b < 3.6) { // round the circle, arms sweeping from side to side
+      const w = sin((b * PI) / 2);
+      return { wear, bob: abs(s) * 0.045, legL: s * 0.42, legR: -s * 0.42, sway: w * 0.13, hipTurn: w * 0.22, cock: -w * 0.12, armL: [-1.0 - w * 0.9, 0.55 + w * 0.25], armR: [-1.0 + w * 0.9, 0.55 - w * 0.25] };
+    }
+    if (b < 6.3) return { wear, ...clap(b), lean: 0.3, nod: 0.1, legL: -0.22, legR: 0.18 }; // in to the garbo: one, two, three
+    return { wear, flare: 1, bob: abs(s) * 0.05, legL: s * 0.3, legR: -s * 0.3, lean: -0.04, armL: [-2.6, 0.45], armR: [-2.6, 0.45], cock: 0.1 }; // and spin out
+  },
+  clap: (t) => ({ wear: ['skirt', 'sash'], ...clap(beatAt(t)), sway: sin(beatAt(t) * PI) * 0.05 }),
   lie: (t) => ({ lie: true, armL: [-0.15, 0.2], armR: [-0.15, 0.2], legL: 0.04, nod: 0.12, asleep: true, sway: sin(t * 1.2) * 0.02 }),
   sleep: (t) => ({ lie: true, armL: [0, 0.1], armR: [0, 0.1], asleep: true, hold: 'blanket', cock: 0.1, bob: sin(t * 1.4) * 0.004 }),
 };
