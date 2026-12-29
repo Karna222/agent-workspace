@@ -64,6 +64,21 @@ export const FLOORS = {
   carpet: { size: 3, make: carpet('#6f86ad', 'rgba(30,45,85,.16)', 'rgba(255,255,255,.12)', '#677ea6') },
   lilac: { size: 3, make: carpet('#d9c8ee', 'rgba(110,70,160,.12)', 'rgba(255,255,255,.35)') },
   sand: { size: 3, make: carpet('#eccf9a', 'rgba(150,100,30,.13)', 'rgba(255,255,255,.35)') },
+  arcade: { size: 4, make: () => paint(768, 768, (g, r) => {
+    r('#3a2f78', 0, 0, 768, 768);
+    speckle(g, 768, 768, 9000, 'rgba(20,12,60,.25)', 'rgba(255,255,255,.07)');
+    const cols = ['#ff7ab8', '#6fe0d0', '#ffd866', '#8fb8ff'];
+    for (let i = 0; i < 36; i++) { // confetti, kept clear of the edges so the pattern repeats
+      const x = 64 + (i % 6) * 128 + (rand() - 0.5) * 50, y = 64 + Math.floor(i / 6) * 128 + (rand() - 0.5) * 50;
+      g.save(); g.translate(x, y); g.rotate(rand() * 6); g.globalAlpha = 0.8;
+      g.strokeStyle = g.fillStyle = cols[(i * 3 + (i >> 2)) % 4]; g.lineWidth = 7; g.lineCap = g.lineJoin = 'round'; g.beginPath();
+      if (i % 4 === 0) { g.moveTo(-24, 0); g.lineTo(-8, -13); g.lineTo(8, 13); g.lineTo(24, 0); g.stroke(); }
+      if (i % 4 === 1) { g.arc(0, 0, 11, 0, 7); g.stroke(); }
+      if (i % 4 === 2) { g.moveTo(0, -15); g.lineTo(14, 11); g.lineTo(-14, 11); g.closePath(); g.stroke(); }
+      if (i % 4 === 3) { g.arc(0, 0, 7, 0, 7); g.fill(); }
+      g.restore();
+    }
+  }) },
   grass: { size: 7, make: () => paint(1024, 1024, (g, r) => {
     r('#86bf55', 0, 0, 1024, 1024);
     for (let i = 0; i < 60; i++) {
@@ -96,6 +111,37 @@ export const screenTexture = (kind) => paint(256, 160, (g, r) => {
     for (let k = 0; k < 1 + rand() * 4; k++) { const w = 14 + rand() * 42; if (x + w < 246) r(cols[Math.floor(rand() * cols.length)], x, 12 + y * 13, w, 6); x += w + 8; }
   }
 });
+
+/** An arcade game that plays itself: 0 space shooter, 1 maze chase, 2 racing, 3 falling blocks. */
+export function arcadeGame(kind) {
+  const t = paint(128, 112, () => {});
+  const g = t.image.getContext('2d');
+  const r = (col, x, y, w, h) => { g.fillStyle = col; g.fillRect(Math.round(x), Math.round(y), w, h); };
+  const disc = (col, x, y, s, a = 0, b = 7) => { g.fillStyle = col; g.beginPath(); g.moveTo(x, y); g.arc(x, y, s, a, b); g.fill(); };
+  return [t, (time) => {
+    r(['#141033', '#10142e', '#7fd0f5', '#1b1238'][kind], 0, 0, 128, 112);
+    if (kind === 0) {
+      for (let i = 0; i < 24; i++) r('#8f8ad0', (i * 37) % 128, (i * 23 + time * 26) % 112, 2, 2);
+      for (let i = 0; i < 15; i++) { const x = 14 + (i % 5) * 21 + Math.sin(time * 1.5) * 9, y = 14 + Math.floor(i / 5) * 16; r(['#ff7ab8', '#6ff0d0', '#ffd866'][Math.floor(i / 5)], x, y, 12, 7); r('#141033', x + 3, y + 2, 2, 2); r('#141033', x + 7, y + 2, 2, 2); }
+      const x = 64 + Math.sin(time * 1.1) * 44; r('#8fd3ff', x - 7, 98, 14, 6); r('#8fd3ff', x - 2, 93, 4, 5); r('#ffffff', x - 1, 90 - ((time * 90) % 56), 2, 8);
+    } else if (kind === 1) {
+      for (const [x, y, w, h] of [[4, 4, 120, 3], [4, 105, 120, 3], [4, 4, 3, 104], [121, 4, 3, 104], [22, 24, 34, 14], [72, 24, 34, 14], [22, 74, 34, 14], [72, 74, 34, 14]]) r('#4a63ff', x, y, w, h);
+      const x = (time * 34) % 150 - 10, bite = Math.abs(Math.sin(time * 9)) * 0.6;
+      for (let i = 0; i < 11; i++) if (14 + i * 10 > x) r('#ffe9b0', 14 + i * 10, 55, 4, 4);
+      disc('#ffd23f', x, 57, 8, bite, 6.28 - bite); disc('#ff6b6b', x - 26, 56, 7); r('#ff6b6b', x - 33, 56, 14, 8); r('#fff', x - 29, 53, 3, 4); r('#fff', x - 23, 53, 3, 4);
+    } else if (kind === 2) {
+      disc('#fff2b8', 98, 24, 11); r('#6dbb52', 0, 48, 128, 64);
+      for (let y = 0; y < 64; y++) { const k = y / 64, w = 10 + k * 100, mid = 64 + Math.sin(time * 0.8) * 30 * (1 - k) ** 2, on = Math.sin(9 / (k + 0.12) + time * 12) > 0; r(on ? '#ffffff' : '#e4442e', mid - w / 2 - 3 - k * 5, 48 + y, w + 6 + k * 10, 1); r('#5b6076', mid - w / 2, 48 + y, w, 1); if (on) r('#ffffff', mid - 1, 48 + y, 2 + k * 2, 1); }
+      const x = 64 + Math.sin(time * 1.3) * 18; r('#e4442e', x - 12, 88, 24, 10); r('#ffb3a1', x - 7, 82, 14, 7); r('#1b1b2b', x - 13, 96, 6, 6); r('#1b1b2b', x + 7, 96, 6, 6);
+    } else {
+      const cols = ['#ff7ab8', '#6ff0d0', '#ffd866', '#8fb8ff', '#ff9f5a'];
+      r('#2a1f55', 32, 0, 64, 112);
+      for (let c = 0; c < 8; c++) for (let h = 0; h < 2 + ((c * 5) % 4); h++) r(cols[(c + h * 2) % 5], 33 + c * 8, 105 - h * 8, 7, 7);
+      const y = Math.floor((time * 2.2) % 9) * 8, x = 33 + ((Math.floor((time * 2.2) / 9) * 3) % 5) * 8; for (const [a, b] of [[0, 0], [1, 0], [2, 0], [1, 1]]) r('#ffffff', x + a * 8, y + b * 8, 7, 7);
+    }
+    t.needsUpdate = true;
+  }];
+}
 
 /** A television that keeps changing channel. Call the returned function to redraw it. */
 export function television() {

@@ -4,9 +4,9 @@
 import * as T from './vendor/three.module.js';
 import { mergeGeometries } from './vendor/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from './vendor/RoundedBoxGeometry.js';
-import { FRONT_DOOR, FURNITURE, GATE, GROUND, HOUSE, ROOMS, WALLS, roomAt } from './plan.js';
+import { DOORS, FRONT_DOOR, FURNITURE, GATE, GROUND, ROOMS, WALLS, roomAt } from './plan.js';
 import { pieces } from './nav.js';
-import { FLOORS, rand, screenTexture, television } from './textures.js';
+import { FLOORS, arcadeGame, rand, screenTexture, television } from './textures.js';
 
 const { PI } = Math;
 const LOW = 1.0, HIGH = 2.75, SILL = 1.0, HEAD = 2.15;
@@ -80,6 +80,7 @@ export function buildHouse(scene) {
   const b = new Builder();
   floors(scene, b);
   const sides = walls(scene, b);
+  const swing = doors(scene, b);
   const ctx = { scene, live, screens: [] };
   for (const [type, x, z, turn, , , ...rest] of FURNITURE) {
     b.place(x, z, turn);
@@ -87,7 +88,7 @@ export function buildHouse(scene) {
   }
   garden(scene, b);
   b.finish(scene);
-  return { sides, live, screens: ctx.screens };
+  return { sides, live, screens: ctx.screens, doors: swing };
 }
 
 // ---- floors and walls ----
@@ -114,6 +115,7 @@ function floors(scene, b) {
   b.box('#9a6a44', 0, -1.0, 0, w + 0.1, 0.72, d + 0.1, { r: 0.1 }).box('#7d5234', 0, -1.5, 0, w - 0.1, 0.55, d - 0.1, { r: 0.1 });
   // foundations
   b.place(0, -1).box('#b9b2a6', 0, -0.1, 0, 24.5, 0.105, 14.5, { r: 0 });
+  b.place(15.5, -3.6).box('#b9b2a6', 0, -0.1, 0, 6.5, 0.105, 9.3, { r: 0 });
 }
 
 function walls(scene, low) {
@@ -163,7 +165,7 @@ function walls(scene, low) {
       slab(up, WHITE, f, t, 0, 0.07, 1.6, 1.65, { r: 0.01 });
       slab(up, '#cfeeff', f, t, 0, 0.02, SILL + 0.1, HEAD - 0.06, { r: 0, mat: 'glass' });
       const inside = side === 'north' || side === 'west' ? 1 : -1;
-      const cloth = { kitchen: '#e8b04f', living: '#2f8f83', bathroom: '#ffffff', computers: '#f2a541' }[(alongX ? roomAt(c, at + inside) : roomAt(at + inside, c)).id] ?? '#ef6f8e';
+      const cloth = { kitchen: '#e8b04f', living: '#2f8f83', bathroom: '#ffffff', computers: '#f2a541', games: '#ffd23f' }[(alongX ? roomAt(c, at + inside) : roomAt(at + inside, c)).id] ?? '#ef6f8e';
       slab(up, DARKWOOD, f - 0.25, t + 0.25, inside * 0.2, 0.04, HEAD + 0.12, HEAD + 0.16, { r: 0.015 });
       for (const e of [f - 0.18, f - 0.04, t - 0.1, t + 0.04]) slab(up, cloth, e, e + 0.14, inside * 0.19, 0.07, 0.85, HEAD + 0.13, { r: 0.035 });
     }
@@ -176,11 +178,32 @@ function walls(scene, low) {
     const normal = { north: [0, -1], south: [0, 1], west: [-1, 0], east: [1, 0] }[side];
     sides.push({ group, normal, at, height: 1 });
   }
-  // front door, standing open, and the garden door
-  low.place(FRONT_DOOR - 0.8, 5.9, 1.25);
-  low.box('#1f8a8a', -0.0, 0.03, 0.72, 0.07, 2.05, 1.4, { r: 0.02, mat: 'shiny' }).box('#2ba3a0', 0.04, 1.15, 0.72, 0.03, 0.7, 1.0).box('#2ba3a0', 0.04, 0.2, 0.72, 0.03, 0.75, 1.0).ball('#f3c64b', 0.08, 1.02, 1.28, 0.05, { mat: 'shiny' });
-  low.place(11.9, 0.52, -2.6).box('#e8b04f', 0, 0.03, 0.55, 0.06, 2.0, 1.1, { mat: 'shiny' }).ball('#fffaf2', 0.06, 1.0, 0.95, 0.045);
   return sides;
+}
+
+// Double doors, each half on its own hinge. Returns a function per door: 0 is shut, 1 is open.
+function doors(scene, b) {
+  return DOORS.map(({ id, x, z, width }) => {
+    const [main, panel] = id === 'front' ? ['#1f8a8a', '#2ba3a0'] : ['#e8b04f', '#f6cf6d'];
+    b.place(x, z);
+    for (const s of [-1, 1]) b.box(WHITE, s * (width / 2 + 0.05), 0, 0, 0.13, 2.15, 0.28, { r: 0.02 });
+    b.box(WHITE, 0, 2.1, 0, width + 0.23, 0.14, 0.3, { r: 0.02 });
+    const halves = [-1, 1].map((s) => {
+      const w = width / 2 - 0.015, d = new Builder().place(0, 0), mid = (-s * w) / 2;
+      d.box(main, mid, 0.03, 0, w, 2.05, 0.07, { r: 0.015, mat: 'shiny' });
+      for (const f of [-1, 1]) {
+        d.box(panel, mid, 0.2, f * 0.03, w - 0.2, 0.7, 0.03, { r: 0.012 });
+        d.box(WHITE, mid, 1.08, f * 0.028, w - 0.18, 0.84, 0.03, { r: 0.012 }).box('#bfe6f5', mid, 1.13, f * 0.034, w - 0.28, 0.74, 0.03, { r: 0, mat: 'shiny' });
+        d.box(WHITE, mid, 1.13, f * 0.04, 0.03, 0.74, 0.03, { r: 0 }).box(WHITE, mid, 1.48, f * 0.04, w - 0.28, 0.03, 0.03, { r: 0 });
+        d.ball('#f3c64b', -s * (w - 0.07), 0.98, f * 0.075, 0.042, { mat: 'shiny' });
+      }
+      const half = d.finish(new T.Group());
+      half.position.set(x + (s * width) / 2, 0, z);
+      scene.add(half);
+      return [half, -s];
+    });
+    return (open) => { const a = open * open * (3 - 2 * open) * 1.62; for (const [half, way] of halves) half.rotation.y = way * a; };
+  });
 }
 
 // Things that hang on the tall walls.
@@ -192,6 +215,15 @@ const DECOR = {
     for (const [x, w] of [[-6.4, 1.1]]) b.box('#f7f1e2', x, 2.0, 0.18, w, 0.6, 0.36).box('#d8b06a', x, 2.08, 0.38, 0.04, 0.16, 0.03);
     frame(5.0, 1.45, 0.75, 0.95, '#ffd866', (x, y) => { b.box('#e4572e', x, y + 0.2, 0.05, 0.36, 0.36, 0.01, { r: 0, rz: 0.78 }); });
     b.box(INK, 2.05, 2.38, 0.02, 0.9, 0.24, 0.05).box('#ff6b4a', 2.05, 2.44, 0.05, 0.7, 0.12, 0.01, { mat: 'glow', r: 0 });
+    // game room: a neon sign and the dartboard
+    const neon = (col, x, y, w, h, rz = 0) => b.box(col, x, y, 0.05, w, h, 0.04, { mat: 'glow', r: 0.015, rz });
+    const letters = { P: ['l', 't', 'm', 'ru'], L: ['l', 'b'], A: ['l', 'r', 't', 'm'], Y: ['lu', 'ru', 'm', 'c'] };
+    const stroke = { l: [-0.13, 0, 0.045, 0.44], r: [0.13, 0, 0.045, 0.44], lu: [-0.13, 0.22, 0.045, 0.22], ru: [0.13, 0.22, 0.045, 0.22], t: [0, 0.4, 0.3, 0.045], m: [0, 0.2, 0.3, 0.045], b: [0, 0, 0.3, 0.045], c: [0, 0, 0.045, 0.22] };
+    b.box('#35276b', 14.6, 1.97, 0.01, 2.3, 0.68, 0.05);
+    [...'PLAY'].forEach((c, i) => letters[c].forEach((k) => { const [x, y, w, h] = stroke[k]; neon(['#ff7ab8', '#ffd866', '#6ff0d0', '#8fd3ff'][i], 13.95 + i * 0.43, 2.09 + y, w, h) && x; b.parts.glow.at(-1).translate(x, 0, 0); }));
+    b.box('#3b2a52', 17.6, 1.16, 0.0, 0.94, 0.94, 0.05);
+    [['#2b2740', 0.42], ['#fff3d6', 0.36], ['#3f9c4a', 0.29], ['#fff3d6', 0.24], ['#e4442e', 0.15], ['#3f9c4a', 0.08], ['#e4442e', 0.04]].forEach(([c, r], i) => b.tube(c, 17.6, 1.62, 0.04 + i * 0.006, r, 0.012, { rx: PI / 2, n: 28 }));
+    for (const [x, y] of [[17.68, 1.73], [17.5, 1.6]]) b.tube('#ffd23f', x, y, 0.16, 0.01, 0.14, { rx: PI / 2, n: 6 }).box('#2f6fde', x, y - 0.015, 0.22, 0.035, 0.035, 0.03, { r: 0 });
     b.box('#e6f6f8', 8.25, 1.15, 0.02, 1.8, 1.0, 0.04, { mat: 'shiny' }).box('#bfe3ea', 8.25, 1.2, 0.045, 1.7, 0.9, 0.01, { mat: 'shiny', r: 0 }); // mirror
     for (const x of [7.7, 8.8]) b.ball('#fff3c4', x, 2.3, 0.12, 0.1, { mat: 'glow' });
   },
@@ -469,6 +501,91 @@ const MAKE = {
   },
   bathMat(b) { b.box('#ef6f8e', 0, 0.012, 0, 1.1, 0.035, 0.6, { r: 0.017 }).box('#f9b3c4', 0, 0.02, 0, 0.9, 0.035, 0.42, { r: 0.017 }); },
 
+
+  // game room
+  arcade(b, { scene, live }, i) {
+    const [side, trim] = [['#e4427d', '#ffd866'], ['#2b7de0', '#7df0ff'], ['#f08a2c', '#fff0a8'], ['#1fa88a', '#c8ffe6']][i];
+    for (const s of [-1, 1]) b.box(side, s * 0.41, 0, -0.08, 0.06, 1.9, 0.7, { r: 0.02, mat: 'shiny' }).box(side, s * 0.41, 0, 0.2, 0.06, 0.98, 0.42, { r: 0.02, mat: 'shiny' }).box(trim, s * 0.445, 0.3, -0.08, 0.012, 1.3, 0.05, { r: 0, mat: 'glow' });
+    b.box('#2b2740', 0, 0, -0.05, 0.78, 0.86, 0.72).box('#2b2740', 0, 0.86, -0.25, 0.78, 1.0, 0.32);
+    b.box('#3d3660', 0, 0.84, 0.2, 0.78, 0.07, 0.42, { rx: 0.14 }).box(side, 0, 1.62, -0.02, 0.78, 0.26, 0.4, { r: 0.03, mat: 'shiny' }).box(trim, 0, 1.67, 0.185, 0.66, 0.16, 0.012, { r: 0, mat: 'glow' });
+    b.tube(STEEL, -0.2, 0.91, 0.2, 0.012, 0.11).ball('#e4442e', -0.2, 1.04, 0.2, 0.04, { mat: 'shiny' });
+    ['#ffd23f', '#5dcf9a', '#ff7ab8', '#8fd3ff'].forEach((c, k) => b.tube(c, 0.06 + (k % 2) * 0.12, 0.905, 0.14 + (k >> 1) * 0.12, 0.035, 0.03, { rx: 0.14, mat: 'shiny' }));
+    b.box('#4b4470', 0, 0.3, 0.315, 0.34, 0.36, 0.02).box('#ffb52e', -0.07, 0.5, 0.33, 0.05, 0.08, 0.01, { mat: 'glow', r: 0 }).box('#ffb52e', 0.07, 0.5, 0.33, 0.05, 0.08, 0.01, { mat: 'glow', r: 0 });
+    const [map, draw] = arcadeGame(i);
+    const face = new T.Mesh(new T.PlaneGeometry(0.7, 0.62), new T.MeshBasicMaterial({ map, toneMapped: false }));
+    face.applyMatrix4(b.at.clone().multiply(new T.Matrix4().makeRotationX(-0.16).setPosition(0, 1.28, -0.03)));
+    scene.add(face);
+    let last = -1;
+    live.push((t) => { if (t - last > 0.09) { last = t; draw(t + i * 3); } });
+  },
+  poolTable(b) {
+    b.at.elements[13] = -0.17; // the height that suits people this size
+    for (const x of [-1, 1]) for (const z of [-1, 1]) b.tube(DARKWOOD, x * 1.05, 0, z * 0.5, 0.06, 0.6, { top: 0.1 });
+    b.box(WOOD, 0, 0.5, 0, 2.6, 0.24, 1.45, { r: 0.06, mat: 'shiny' }).box('#1f9c74', 0, 0.72, 0, 2.3, 0.04, 1.15, { r: 0, flat: true });
+    for (const s of [-1, 1]) b.box(WOOD, 0, 0.72, s * 0.655, 2.6, 0.09, 0.14, { mat: 'shiny' }).box(WOOD, s * 1.23, 0.72, 0, 0.14, 0.09, 1.45, { mat: 'shiny' }).box('#18805f', 0, 0.74, s * 0.565, 2.2, 0.05, 0.05).box('#18805f', s * 1.14, 0.74, 0, 0.05, 0.05, 1.05);
+    for (const x of [-1.13, 0, 1.13]) for (const z of [-0.56, 0.56]) b.tube(INK, x, 0.745, z, 0.075, 0.075);
+    const cols = ['#ffd23f', '#2f6fde', '#e4442e', '#8e4fc6', '#f0803c', '#1f9e5f', '#8a2f3a', '#2b2740', '#ffd23f', '#5aa7d8'];
+    let n = 0;
+    for (let row = 0; row < 4; row++) for (let k = 0; k <= row; k++) b.ball(cols[n++], 0.4 + row * 0.105, 0.81, (k - row / 2) * 0.12, 0.055, { mat: 'shiny', n: 12 });
+    b.ball('#ffffff', -0.6, 0.81, 0.05, 0.055, { mat: 'shiny', n: 12 }).box('#4f8fe0', 0.85, 0.81, 0.66, 0.07, 0.06, 0.07);
+  },
+  footballTable(b, { scene, live }) {
+    for (const x of [-0.6, 0.6]) for (const z of [-0.28, 0.28]) b.box(INK, x, 0, z, 0.09, 0.62, 0.09);
+    b.box('#e4572e', 0, 0.58, 0, 1.5, 0.12, 0.8, { mat: 'shiny' }).box('#4bb35a', 0, 0.69, 0, 1.4, 0.02, 0.7, { r: 0, flat: true }).box(WHITE, 0, 0.7, 0, 0.02, 0.015, 0.7, { r: 0 }).ring(WHITE, 0, 0.712, 0, 0.12, 0.008, { rx: PI / 2 });
+    for (const s of [-1, 1]) b.box('#e4572e', 0, 0.68, s * 0.38, 1.5, 0.2, 0.05, { mat: 'shiny' }).box('#e4572e', s * 0.73, 0.68, 0, 0.05, 0.2, 0.8, { mat: 'shiny' }).box(INK, s * 0.7, 0.7, 0, 0.02, 0.12, 0.24, { r: 0 });
+    const rods = [-0.5, -0.3, -0.1, 0.1, 0.3, 0.5].map((x, i) => {
+      const r = new Builder().place(0, 0), own = i % 2 ? 1 : -1;
+      r.tube(STEEL, 0, -0.6, 0, 0.012, 1.2, { rx: PI / 2, mat: 'shiny', n: 8 });
+      r.parts.shiny.at(-1).translate(0, 0.6, 0).translate(0, 0, 0);
+      r.parts.shiny.at(-1).computeBoundingBox();
+      const box = r.parts.shiny.at(-1).boundingBox;
+      r.parts.shiny.at(-1).translate(0, -(box.min.y + box.max.y) / 2, -(box.min.z + box.max.z) / 2);
+      r.box(INK, 0, -0.025, own * 0.6, 0.05, 0.05, 0.12);
+      for (let k = 0; k < (i % 5 ? 3 : 1); k++) { const z = i % 5 ? (k - 1) * 0.2 : 0; r.box(own > 0 ? '#2f6fde' : '#ffd23f', 0, -0.11, z, 0.05, 0.15, 0.07).ball('#f0bd96', 0, 0.07, z, 0.035, { n: 8 }); }
+      const rod = r.finish(new T.Group());
+      rod.position.set(b.at.elements[12] + x, 0.86, b.at.elements[14]);
+      scene.add(rod);
+      return rod;
+    });
+    const ball = new T.Mesh(new T.SphereGeometry(0.03, 10, 8), new T.MeshStandardMaterial({ color: '#ffffff' }));
+    ball.position.set(b.at.elements[12], 0.735, b.at.elements[14]);
+    scene.add(ball);
+    const [x0, z0] = [ball.position.x, ball.position.z];
+    let clock = 0, last = 0;
+    live.push((t, house) => {
+      if (house.playing?.has('football')) clock += Math.min(t - last, 0.1); // stops when nobody is playing
+      last = t;
+      rods.forEach((r, i) => { r.rotation.z = Math.sin(clock * (5 + i) + i) * 0.7; r.position.z = z0 + Math.sin(clock * 1.7 + i * 2) * 0.05; });
+      ball.position.set(x0 + Math.sin(clock * 2.3) * 0.6, 0.735, z0 + Math.sin(clock * 3.7) * 0.28);
+    });
+  },
+  clawMachine(b, { scene, live }) {
+    b.box('#ff5f9e', 0, 0, 0, 1.0, 0.8, 0.9, { r: 0.05, mat: 'shiny' }).box('#ff5f9e', 0, 1.72, 0, 1.0, 0.26, 0.9, { r: 0.05, mat: 'shiny' }).box('#fff0a8', 0, 1.77, 0.455, 0.8, 0.15, 0.012, { mat: 'glow', r: 0 });
+    for (const x of [-0.46, 0.46]) for (const z of [-0.41, 0.41]) b.box('#ffd23f', x, 0.78, z, 0.06, 0.96, 0.06);
+    b.box('#cfeeff', 0, 0.8, 0, 0.9, 0.93, 0.8, { mat: 'glass', r: 0 }).box('#3d3660', -0.24, 0.72, 0.5, 0.42, 0.07, 0.2, { rx: 0.15 }).tube(STEEL, -0.3, 0.78, 0.5, 0.01, 0.1).ball('#2f6fde', -0.3, 0.9, 0.5, 0.035, { mat: 'shiny' }).tube('#5dcf9a', -0.14, 0.785, 0.5, 0.035, 0.03).box(INK, 0.24, 0.2, 0.452, 0.34, 0.32, 0.01, { r: 0 });
+    const cols = ['#ffd23f', '#8fd3ff', '#c08cf0', '#5dcf9a', '#ff8f70', '#ffffff'];
+    for (let i = 0; i < 22; i++) { const x = (rand() - 0.5) * 0.7, z = (rand() - 0.5) * 0.6, y = 0.88 + rand() * 0.14, c = cols[i % 6]; b.ball(c, x, y, z, 0.1, { n: 10 }); for (const s of [-1, 1]) b.ball(c, x + s * 0.07, y + 0.08, z, 0.035, { n: 7 }).ball(INK, x + s * 0.035, y + 0.02, z + 0.092, 0.012, { n: 6 }); }
+    const c = new Builder().place(0, 0);
+    c.tube(STEEL, 0, 0, 0, 0.012, 0.5, { mat: 'shiny' }).tube(STEEL, 0, -0.05, 0, 0.05, 0.07, { mat: 'shiny' });
+    for (let k = 0; k < 3; k++) c.box(STEEL, Math.sin(k * 2.09) * 0.06, -0.16, Math.cos(k * 2.09) * 0.06, 0.02, 0.13, 0.02, { rx: -Math.cos(k * 2.09) * 0.35, rz: Math.sin(k * 2.09) * 0.35, mat: 'shiny' });
+    const claw = c.finish(new T.Group()), [x, z] = [b.at.elements[12], b.at.elements[14]];
+    claw.position.set(x, 1.4, z); scene.add(claw);
+    let clock = 0, last = 0;
+    live.push((t, house) => { if (house.playing?.has('claw')) clock += Math.min(t - last, 0.1); last = t; claw.position.set(x + Math.sin(clock * 0.9) * 0.22, 1.4 - Math.max(0, Math.sin(clock * 0.7)) ** 6 * 0.24, z + Math.cos(clock * 0.6) * 0.25); });
+  },
+  jukebox(b) {
+    b.box(WOOD, 0, 0, 0, 0.95, 1.05, 0.5, { r: 0.05, mat: 'shiny' }).tube(WOOD, 0, 0.8, 0, 0.475, 0.5, { rx: PI / 2, n: 32, mat: 'shiny' });
+    [['#ff7ab8', 0.43], ['#ffd866', 0.36], ['#6ff0d0', 0.29]].forEach(([c, r]) => { b.ring(c, 0, 1.05, 0.25, r, 0.022, { mat: 'glow' }); for (const s of [-1, 1]) b.box(c, s * r, 0.35, 0.25, 0.044, 0.7, 0.04, { mat: 'glow', r: 0.015 }); });
+    b.box('#fff3d6', 0, 0.78, 0.255, 0.46, 0.24, 0.02, { r: 0 }).box('#3b2a52', 0, 0.36, 0.255, 0.48, 0.36, 0.02, { r: 0 }).tube(INK, 0, 1.1, 0.26, 0.17, 0.02, { rx: PI / 2 }).tube('#e4442e', 0, 1.1, 0.27, 0.055, 0.02, { rx: PI / 2 });
+    for (let i = 0; i < 5; i++) b.box(STEEL, 0, 0.4 + i * 0.065, 0.27, 0.42, 0.02, 0.01, { r: 0, mat: 'shiny' }).box(['#e4572e', '#2f6fde'][i % 2], -0.16 + i * 0.08, 0.85, 0.27, 0.05, 0.1, 0.01, { r: 0 });
+  },
+  popcornCart(b) {
+    b.box('#e4442e', 0, 0.22, 0, 0.8, 0.6, 0.5, { mat: 'shiny' }).box('#e4442e', 0, 1.42, 0, 0.86, 0.12, 0.56, { mat: 'shiny' }).box('#ffd866', 0, 1.54, 0, 0.6, 0.16, 0.06).box('#cfeeff', 0, 0.82, 0, 0.74, 0.6, 0.46, { mat: 'glass', r: 0 });
+    for (const x of [-0.38, 0.38]) { for (const z of [-0.22, 0.22]) b.box('#ffd23f', x, 0.82, z, 0.04, 0.6, 0.04); b.ring(INK, x * 1.12, 0.2, 0, 0.18, 0.025, { ry: PI / 2 }); for (let k = 0; k < 3; k++) b.box('#ffd23f', x * 1.12, 0.185, 0, 0.02, 0.03, 0.34, { r: 0, rx: k * 1.05 }); }
+    for (let i = 0; i < 4; i++) b.box(WHITE, -0.3 + i * 0.2, 0.26, 0.252, 0.08, 0.5, 0.01, { r: 0 });
+    for (let i = 0; i < 40; i++) b.ball(i % 3 ? '#fff6d8' : '#ffe08a', (rand() - 0.5) * 0.62, 0.86 + rand() * 0.24, (rand() - 0.5) * 0.36, 0.045, { n: 7 });
+  },
+
   tree(b, _, s) { tree(b, s); },
   appleTree(b, _, s) { tree(b, s, '#e4442e'); },
   pond(b, { scene, live }) {
@@ -558,7 +675,7 @@ const MAKE = {
   steppingStones(b) {
     const put = (x, z, r) => b.tube(['#d8cfbf', '#cbc1af', '#e2dacb'][Math.floor(rand() * 3)], x, -0.02, z, r, 0.05, { n: 9, ry: rand() * 3 });
     for (let i = 0; i < 9; i++) for (const s of [-0.42, 0.42]) put(FRONT_DOOR + s + (rand() - 0.5) * 0.1, 8.45 + i * 0.56, 0.36 + rand() * 0.05);
-    for (const [x, z] of [[12.7, -0.1], [13.5, 0.2], [13.9, 1.0], [13.8, 1.9], [13.7, 2.8], [13.7, 3.7], [13.6, 4.6], [13.3, 5.5], [12.8, 6.3], [12.1, 7.0], [11.3, 7.6], [10.4, 7.95], [9.5, 8.1], [8.5, 8.2], [7.5, 8.3], [6.5, 8.4], [5.5, 8.6], [4.5, 8.8], [3.5, 9.0], [2.5, 9.2], [1.5, 9.4], [0.6, 9.6]]) put(x, z, 0.3 + rand() * 0.06);
+    for (const [x, z] of [[13.6, 2.2], [13.7, 2.95], [13.7, 3.7], [13.6, 4.6], [13.3, 5.5], [12.8, 6.3], [12.1, 7.0], [11.3, 7.6], [10.4, 7.95], [9.5, 8.1], [8.5, 8.2], [7.5, 8.3], [6.5, 8.4], [5.5, 8.6], [4.5, 8.8], [3.5, 9.0], [2.5, 9.2], [1.5, 9.4], [0.6, 9.6]]) put(x, z, 0.3 + rand() * 0.06);
   },
 };
 
@@ -581,7 +698,7 @@ function garden(scene, b) {
   b.place(-0.75, 7.0);
   for (let i = 0; i < 8; i++) b.box(i % 2 ? '#d39a63' : '#c98f58', 0, -0.03, -0.83 + i * 0.25, 7.6, 0.05, 0.24, { r: 0.01 });
   b.place(FRONT_DOOR, 6.55).box('#7a4a35', 0, 0.02, 0, 1.3, 0.03, 0.6).box('#e8c07a', 0, 0.03, 0, 1.1, 0.03, 0.42);
-  b.place(12.6, -0.1).box('#d8cfbf', 0, -0.03, 0, 1.0, 0.05, 1.5);
+  b.place(13.6, 1.45).box('#d8cfbf', 0, -0.03, 0, 1.7, 0.05, 1.0);
   for (const x of [-4.35, 2.85]) { b.place(x, 7.75); pot(b, '#e4793e', 0.24, 0.42); for (let i = 0; i < 9; i++) b.ball(i % 3 ? '#4fae5a' : '#ef6f8e', Math.cos(i * 2.4) * 0.17, 0.52 + (i % 3) * 0.1, Math.sin(i * 2.4) * 0.17, 0.12, { n: 9 }); }
 
   // white picket fence, with a gap at the gate
@@ -603,11 +720,11 @@ function garden(scene, b) {
   // hydrangea bushes along the back and sides
   const bush = (x, z, s, col) => { b.place(x, z); for (let i = 0; i < 5; i++) b.ball(i % 2 ? '#4f9c42' : '#5fae4a', Math.cos(i * 1.26) * 0.34 * s, 0.32 * s, Math.sin(i * 1.26) * 0.34 * s, 0.4 * s, { n: 10 }); b.ball('#69b84f', 0, 0.58 * s, 0, 0.4 * s, { n: 10 }); if (col) for (let i = 0; i < 9; i++) b.ball(col, Math.cos(i * 2.4) * 0.5 * s, (0.4 + (i % 3) * 0.2) * s, Math.sin(i * 2.4) * 0.5 * s, 0.11 * s, { n: 8 }); };
   const blooms = ['#7f9cf0', '#f08fb0', null, '#ffffff', '#b07fe6'];
-  for (let i = 0; i < 13; i++) if (Math.abs(-11.6 + i * 1.9 - 8) > 1) bush(-11.6 + i * 1.9, -9.85 + (i % 2) * 0.05, 0.62 + (i % 3) * 0.1, blooms[i % 5]);
-  for (const [x, z, s, c] of [[-14, -8.6, 0.7, 1], [-14, -3, 0.75, 0], [-14, 3.4, 0.8, 3], [18, 9.7, 0.8, 1], [18, -1.6, 0.65, 0], [1.9, 12.6, 0.62, 3], [-3.6, 12.6, 0.62, 1], [10.5, 12.7, 0.7, 4], [-6.8, 12.9, 0.5, 2]]) bush(x, z, s, blooms[c]);
+  for (let i = 0; i < 18; i++) if (Math.abs(-11.6 + i * 1.9 - 8) > 1) bush(-11.6 + i * 1.9, -9.85 + (i % 2) * 0.05, 0.62 + (i % 3) * 0.1, blooms[i % 5]);
+  for (const [x, z, s, c] of [[-14, -8.6, 0.7, 1], [-14, -3, 0.75, 0], [-14, 3.4, 0.8, 3], [21.4, 10, 0.75, 1], [21.4, 2.6, 0.65, 0], [21.4, -3.6, 0.7, 4], [1.9, 12.6, 0.62, 3], [-3.6, 12.6, 0.62, 1], [10.5, 12.7, 0.7, 4], [-6.8, 12.9, 0.5, 2]]) bush(x, z, s, blooms[c]);
 
   // grass tufts and daisies, away from the house and paths
-  const spot = () => { for (;;) { const x = x0 + 0.6 + rand() * (x1 - x0 - 1.2), z = z0 + 0.6 + rand() * (z1 - z0 - 1.2); const inHouse = x > HOUSE.x0 - 0.5 && x < HOUSE.x1 + 1.6 && z > HOUSE.z0 - 0.4 && z < HOUSE.z1 + 2.3; if (!inHouse && Math.abs(x - GATE.x) > 1.1 && Math.hypot((x + 9.4) / 2.5, (z - 10.2) / 1.7) > 1 && !(x > 14.4 && x < 17.6 && z > -7 && z < -2.5) && !(z > 7.4 && z < 9.9 && x > -1 && x < 13) && !(x > 11 && x < 14.4 && z > -1 && z < 8)) return [x, z]; } };
+  const spot = () => { for (;;) { const x = x0 + 0.6 + rand() * (x1 - x0 - 1.2), z = z0 + 0.6 + rand() * (z1 - z0 - 1.2); const near = (a, c, e, f) => x > a && x < c && z > e && z < f; if (!near(-12.5, 13.6, -8.4, 8.3) && !near(11.4, 19, -8.4, 1.9) && !near(15.2, 18.8, 1.8, 6.6) && Math.abs(x - GATE.x) > 1.1 && Math.hypot((x + 9.4) / 2.5, (z - 10.2) / 1.7) > 1 && !near(-1, 13, 7.4, 9.9) && !near(11, 14.4, 0, 8)) return [x, z]; } };
   const scatter = (geometry, colours, n, y, size) => {
     const mesh = new T.InstancedMesh(geometry, new T.MeshStandardMaterial({ roughness: 0.9 }), n), o = new T.Object3D(), c = new T.Color();
     for (let i = 0; i < n; i++) { const [x, z] = spot(); o.position.set(x, y, z); o.rotation.set((rand() - 0.5) * 0.5, rand() * 6, (rand() - 0.5) * 0.5); o.scale.setScalar(size * (0.7 + rand() * 0.7)); o.updateMatrix(); mesh.setMatrixAt(i, o.matrix); mesh.setColorAt(i, c.set(colours[i % colours.length])); }
