@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Agent office</title>
+<meta name="claude:search" content="A live pixel-art office where each AI agent is a named character. Agents walk to the library to read, the terminals to run commands and the front desk when they need an answer. A staff list beside the room shows what everyone is doing. Also called an agent dashboard, agent monitor or virtual office.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header>
+    <h1>Agent office</h1>
+    <p id="summary" role="status"></p>
+    <button id="needs" type="button" hidden></button>
+  </header>
+
+  <section id="stage" aria-label="Office view">
+    <canvas id="room" role="img" aria-label="Pixel office showing where each agent is. The staff list has the same information as text."></canvas>
+    <div id="empty" hidden>
+      <h2>Nobody’s in yet</h2>
+      <p>In this project’s folder, run <code>npm run connect</code> once. Then start a new Claude Code session anywhere on this computer and it will walk through the door.</p>
+      <button id="try-demo" type="button">Watch a demo</button>
+    </div>
+  </section>
+
+  <aside aria-label="Staff list">
+    <div id="notice" hidden><span id="notice-text"></span> <button id="go-live" type="button" hidden>Go to my agents</button></div>
+    <section id="card" hidden aria-label="Selected agent">
+      <button id="close" type="button" aria-label="Close details">×</button>
+      <form id="rename">
+        <label for="agent-name">Name</label>
+        <div><input id="agent-name" maxlength="14" autocomplete="off" spellcheck="false"><button>Rename</button></div>
+      </form>
+      <p id="card-task"></p>
+      <h3>Recent steps</h3>
+      <ol id="card-log"></ol>
+    </section>
+    <ul id="staff"></ul>
+  </aside>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

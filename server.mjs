@@ -1,0 +1,109 @@
+// The office server: takes events in, streams the office's state to open pages.
+// It listens on this computer only.
+
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Office } from './public/office.js';
+
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.txt': 'text/plain' };
+const PUBLIC = fileURLToPath(new URL('./public/', import.meta.url));
+const MAX_BODY = 64 * 1024;
+
+export function createServer({ namesFile } = {}) {
+  let names = {};
+  if (namesFile) {
+    try { names = JSON.parse(fs.readFileSync(namesFile, 'utf8')); } catch {}
+  }
+  const office = new Office(names);
+  const pages = new Set();
+  let pending = null;
+
+  const state = () => JSON.stringify({ now: Date.now(), agents: office.snapshot() });
+  const changed = () => {
+    pending ??= setTimeout(() => {
+      pending = null;
+      const message = `data: ${state()}\n\n`;
+      for (const page of pages) page.write(message);
+    }, 40);
+  };
+  const sweeper = setInterval(() => {
+    if (office.sweep()) changed();
+    for (const page of pages) page.write(': still here\n\n');
+  }, 20_000);
+  sweeper.unref();
+
+  const server = http.createServer(async (req, res) => {
+    const send = (code, body, type = 'application/json') => {
+      res.writeHead(code, { 'content-type': `${type}; charset=utf-8`, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
+      res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
+    };
+    // Other websites open in your browser must not be able to read or post to the office.
+    const hostname = (req.headers.host ?? '').replace(/:\d+$/, '');
+    if (!['localhost', '127.0.0.1', '[::1]'].includes(hostname)) return send(403, { error: 'Open the office at localhost.' });
+    if (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`) return send(403, { error: 'Wrong origin.' });
+
+    const { pathname } = new URL(req.url, 'http://localhost');
+    try {
+      if (req.method === 'GET' && pathname === '/api/state') return send(200, state());
+      if (req.method === 'GET' && pathname === '/api/stream') {
+        res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
+        res.write(`data: ${state()}\n\n`);
+        pages.add(res);
+        res.on('close', () => pages.delete(res));
+        return;
+      }
+      if (req.method === 'POST' && pathname === '/api/events') {
+        const event = await readJson(req);
+        if (typeof event?.agent !== 'string' || !event.agent) return send(400, { error: 'Send JSON with an "agent" id.' });
+        if (office.apply(event)) changed();
+        return send(200, { ok: true });
+      }
+      if (req.method === 'POST' && pathname === '/api/rename') {
+        const { agent, name } = (await readJson(req)) ?? {};
+        if (!office.rename(agent, name)) return send(404, { error: 'That agent has left, or the name is empty.' });
+        if (namesFile) {
+          fs.mkdirSync(path.dirname(namesFile), { recursive: true });
+          fs.writeFileSync(namesFile, JSON.stringify(office.names, null, 2));
+        }
+        changed();
+        return send(200, { ok: true });
+      }
+      if (req.method === 'GET') {
+        const target = path.join(PUBLIC, pathname === '/' ? 'index.html' : decodeURIComponent(pathname));
+        if (target.startsWith(PUBLIC) && fs.statSync(target, { throwIfNoEntry: false })?.isFile()) {
+          return send(200, fs.readFileSync(target), TYPES[path.extname(target)] ?? 'application/octet-stream');
+        }
+      }
+      send(404, { error: 'Not found.' });
+    } catch (err) {
+      send(err.status ?? 500, { error: err.status ? err.message : 'Something broke in the office server.' });
+      if (!err.status) console.error(err);
+    }
+  });
+  server.on('close', () => clearInterval(sweeper));
+  return server;
+}
+
+async function readJson(req) {
+  const fail = (status, message) => Object.assign(new Error(message), { status });
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > MAX_BODY) throw fail(413, 'That event is too big.');
+    chunks.push(chunk);
+  }
+  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw fail(400, 'Send valid JSON.'); }
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const port = Number(process.env.PORT) || 4545;
+  const server = createServer({ namesFile: fileURLToPath(new URL('./data/names.json', import.meta.url)) });
+  server.on('error', (err) => {
+    console.error(err.code === 'EADDRINUSE' ? `Port ${port} is taken. Is the office already open?` : err.message);
+    process.exit(1);
+  });
+  server.listen(port, '127.0.0.1', () => console.log(`The office is open at http://localhost:${port}`));
+}
