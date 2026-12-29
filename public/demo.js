@@ -3,6 +3,8 @@
 import { Office } from './office.js';
 
 const CREW = [
+  { agent: 'blog', role: 'cooking-blog', task: 'Tidy up the recipe pages', relaxed: true, helpers: [] },
+  { agent: 'game', role: 'puzzle-game', task: 'Add a daily challenge', relaxed: true, helpers: [] },
   { agent: 'shop', role: 'checkout-app', task: 'Add gift cards to the checkout page', helpers: [
     ['Explore', 'Find where discounts are applied'], ['test-writer', 'Cover gift card edge cases'], ['general-purpose', 'Compare gift card providers']] },
   { agent: 'site', role: 'marketing-site', task: 'Make the pricing page load faster', helpers: [
@@ -45,7 +47,7 @@ export function startDemo(onState) {
     });
   }
 
-  function lead({ helpers, ...who }) {
+  function lead({ helpers, relaxed, ...who }) {
     const { agent, role, task } = who;
     send({ agent, role, status: 'thinking', doing: 'Reading your message', task });
     helpers.forEach(([type, job], i) => later(2500 + i * 3500 + Math.random() * 2000, () => {
@@ -54,14 +56,19 @@ export function startDemo(onState) {
       send({ ...helper, status: 'thinking', doing: 'Reading the brief' });
       later(1500, () => work(helper, 6 + Math.floor(Math.random() * 8), () => send({ ...helper, status: 'done' })));
     }));
-    later(3000, () => work({ agent, role }, 12 + Math.floor(Math.random() * 8), () => {
+    later(3000, () => work({ agent, role }, (relaxed ? 3 : 12) + Math.floor(Math.random() * 6), () => {
       send({ agent, status: 'idle', doing: 'Finished, ready for more' });
-      later(16000 + Math.random() * 12000, () => lead({ helpers, ...who }));
+      later((relaxed ? 70000 : 30000) + Math.random() * 20000, () => lead({ helpers, relaxed, ...who }));
     }));
   }
 
-  CREW.forEach((c, i) => later(i * 1400, () => lead(c)));
+  // Open mid-day: some are already home and relaxing when you arrive.
   onState({ now: Date.now(), agents: [] });
+  CREW.forEach((c, i) => {
+    if (!c.relaxed) return later(i * 900, () => lead(c));
+    send({ agent: c.agent, role: c.role, task: c.task, status: 'idle', doing: 'Finished, ready for more' });
+    later(35000 + i * 15000, () => lead(c));
+  });
   return {
     rename: (agent, name) => { office.rename(agent, name); onState({ now: Date.now(), agents: office.snapshot() }); },
     stop: () => timers.forEach(clearTimeout),

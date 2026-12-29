@@ -41,7 +41,7 @@ export function createServer({ namesFile } = {}) {
     };
     // Other websites open in your browser must not be able to read or post to the office.
     const hostname = (req.headers.host ?? '').replace(/:\d+$/, '');
-    if (!['localhost', '127.0.0.1', '[::1]'].includes(hostname)) return send(403, { error: 'Open the office at localhost.' });
+    if (!['localhost', '127.0.0.1', '[::1]'].includes(hostname)) return send(403, { error: 'Open the house at localhost.' });
     if (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`) return send(403, { error: 'Wrong origin.' });
 
     const { pathname } = new URL(req.url, 'http://localhost');
@@ -78,7 +78,7 @@ export function createServer({ namesFile } = {}) {
       }
       send(404, { error: 'Not found.' });
     } catch (err) {
-      send(err.status ?? 500, { error: err.status ? err.message : 'Something broke in the office server.' });
+      send(err.status ?? 500, { error: err.status ? err.message : 'Something broke in the house server.' });
       if (!err.status) console.error(err);
     }
   });
@@ -102,8 +102,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const port = Number(process.env.PORT) || 4545;
   const server = createServer({ namesFile: fileURLToPath(new URL('./data/names.json', import.meta.url)) });
   server.on('error', (err) => {
-    console.error(err.code === 'EADDRINUSE' ? `Port ${port} is taken. Is the office already open?` : err.message);
+    console.error(err.code === 'EADDRINUSE' ? `Port ${port} is taken. Is the house already open?` : err.message);
     process.exit(1);
   });
-  server.listen(port, '127.0.0.1', () => console.log(`The office is open at http://localhost:${port}`));
+  server.listen(port, '127.0.0.1', () => console.log(`The house is open at http://localhost:${port}`));
 }

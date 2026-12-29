@@ -1,6 +1,5 @@
 import { startDemo } from './demo.js';
 import { Scene } from './scene.js';
-import { lookFor, sprite } from './sprites.js';
 
 const $ = (id) => document.getElementById(id);
 const WORDS = { working: 'Working', thinking: 'Thinking', waiting: 'Needs you', idle: 'On a break' };
@@ -10,22 +9,30 @@ let skew = 0; // server clock minus ours
 let demo = null, stream = null, hasServer = false, lost = false;
 let selected = null;
 
-const scene = new Scene($('room'), (id) => select(id));
-document.fonts.load('600 16px "Pixelify Sans"');
-document.fonts.load('500 16px "Atkinson Hyperlegible Next"');
+let scene = null;
+try {
+  scene = new Scene($('view'), { onPick: select, onChange: () => setTimeout(render) });
+} catch (err) { // no 3D graphics here: the list still works
+  console.error(err);
+  $('view').textContent = 'This browser can’t draw 3D graphics, but the list still shows what everyone is doing.';
+  $('overview').hidden = true;
+}
 
 function take(next) {
   state = next;
   skew = next.now - Date.now();
   if (selected && !state.agents.some((a) => a.id === selected)) selected = null;
-  scene.update(state.agents);
+  scene?.update(state.agents);
   render();
 }
 
 function select(id) {
   selected = id === selected ? null : id;
   const agent = state.agents.find((a) => a.id === selected);
-  if (agent) $('agent-name').value = agent.name;
+  if (agent) {
+    $('agent-name').value = agent.name;
+    scene?.focus(agent.id);
+  } else scene?.overview();
   render();
 }
 
@@ -41,41 +48,55 @@ const el = (tag, props = {}, ...children) => {
 
 function render() {
   const { agents } = state;
-  scene.selected = selected;
+  if (scene) scene.selected = selected;
   const waiting = agents.filter((a) => a.status === 'waiting');
   const busy = agents.filter((a) => a.status === 'working' || a.status === 'thinking').length;
-  const summary = agents.length ? `${agents.length} in, ${busy} busy` : 'The office is empty';
+  const summary = agents.length ? `${agents.length} home, ${busy} busy` : 'The house is empty';
   if ($('summary').textContent !== summary) $('summary').textContent = summary;
   $('needs').hidden = !waiting.length;
   $('needs').textContent = waiting.length === 1 ? `${waiting[0].name} needs you` : `${waiting.length} agents need you`;
-  document.title = (waiting.length ? `(${waiting.length}) ` : '') + 'Agent office';
+  document.title = (waiting.length ? `(${waiting.length}) ` : '') + 'Agent house';
 
   $('empty').hidden = Boolean(demo) || agents.length > 0 || !hasServer;
   $('notice').hidden = !demo && !lost;
-  $('notice-text').textContent = demo ? 'Demo: these agents are made up.' : 'Lost contact with the office server. Trying again.';
+  $('notice-text').textContent = demo ? 'Demo: these agents are made up.' : 'Lost contact with the house server. Trying again.';
   $('go-live').hidden = !demo || !hasServer;
 
   renderStaff(agents);
   renderCard(agents.find((a) => a.id === selected));
 }
 
+// Rows are updated in place, never rebuilt, so a click or keyboard focus isn't lost mid-update.
+const rows = new Map();
+const setText = (node, text) => { if (node.textContent !== text) node.textContent = text; };
+
+function makeRow(id) {
+  const [face, name, role, doing, status, where] =
+    [el('canvas', { width: 112, height: 112 }), el('b'), el('small'), el('span', { className: 'doing' }), el('b'), el('span')];
+  const button = el('button', { type: 'button', onclick: () => select(id) }, face,
+    el('span', { className: 'who' }, name, role, doing), el('span', { className: 'state' }, status, where));
+  return { item: el('li', {}, button), button, face, name, role, doing, status, where };
+}
+
 function renderStaff(agents) {
-  const focused = document.activeElement?.dataset?.agent;
   const leads = agents.filter((a) => !agents.some((b) => b.id === a.lead));
   const ordered = leads.flatMap((l) => [l, ...agents.filter((a) => a.lead === l.id)]);
-  $('staff').replaceChildren(...ordered.map((a) => {
-    const face = el('canvas', { width: 20, height: 30 });
-    face.getContext('2d').drawImage(sprite(lookFor(a), 'stand', 'down', 0), 0, 0);
-    const button = el('button', { type: 'button', onclick: () => select(a.id) }, face,
-      el('span', { className: 'who' },
-        el('b', { textContent: a.name }), el('small', { textContent: a.role }),
-        el('span', { className: 'doing', textContent: a.doing })),
-      el('span', { className: 'state' }, el('b', { textContent: WORDS[a.status] }), el('span', { textContent: ago(a.since) })));
-    button.dataset.agent = a.id;
-    button.setAttribute('aria-pressed', a.id === selected);
-    return el('li', { className: `${leads.includes(a) ? 'lead' : 'helper'} ${a.status}` }, button);
-  }));
-  if (focused) document.querySelector(`[data-agent="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
+  for (const [id, row] of rows) if (!agents.some((a) => a.id === id)) { row.item.remove(); rows.delete(id); }
+  ordered.forEach((a, i) => {
+    let row = rows.get(a.id);
+    if (!row) rows.set(a.id, (row = makeRow(a.id)));
+    const { room, activity } = scene?.whereabouts(a.id) ?? {};
+    const look = `${a.seat}|${a.team}|${a.lead}`;
+    if (row.look !== look) { row.look = look; scene?.portrait(a, row.face); }
+    setText(row.name, a.name);
+    setText(row.role, a.role);
+    setText(row.doing, activity ?? a.doing);
+    setText(row.status, WORDS[a.status]);
+    setText(row.where, room ?? ago(a.since));
+    row.button.setAttribute('aria-pressed', a.id === selected);
+    row.item.className = `${leads.includes(a) ? 'lead' : 'helper'} ${a.status}`;
+    if ($('staff').children[i] !== row.item) $('staff').insertBefore(row.item, $('staff').children[i] ?? null);
+  });
 }
 
 function renderCard(a) {
@@ -86,6 +107,7 @@ function renderCard(a) {
     el('li', { className: l.failed ? 'failed' : '' }, el('span', { textContent: l.text }), el('time', { textContent: ago(l.at) }))));
 }
 
+$('overview').onclick = () => { if (selected) select(null); else scene.overview(); };
 $('close').onclick = () => select(null);
 $('needs').onclick = () => {
   const next = state.agents.find((a) => a.status === 'waiting');
@@ -108,7 +130,7 @@ function goDemo() {
   stream = null;
   lost = false;
   selected = null;
-  scene.clear();
+  scene?.clear();
   demo = startDemo(take);
 }
 
@@ -116,7 +138,7 @@ function goLive() {
   demo?.stop();
   demo = null;
   selected = null;
-  scene.clear();
+  scene?.clear();
   stream = new EventSource('api/stream');
   stream.onmessage = (e) => { lost = false; take(JSON.parse(e.data)); };
   stream.onerror = () => { lost = true; render(); };

@@ -1,18 +1,16 @@
-# Agent office
+# Agent house
 
-A pixel office where your AI agents walk around while they work. Each one has a name, a face and a desk, and where they stand tells you what they're doing.
+A 3D house where your AI agents live. Each one is a character with a name and a face, and you can see at a glance who is working, who is relaxing and who needs you.
 
 | Where | What the agent is doing |
 | --- | --- |
-| Desk | Writing or editing files, or thinking |
-| Library | Reading and searching files |
-| Terminals | Running commands |
-| Phones | Using the web or a connected service (MCP) |
-| Planning | Planning, or briefing a helper |
-| Front desk | **Waiting for you**: a permission, a question or a plan |
-| Break room | Finished, ready for more |
+| Computer room | **Working.** At a desk to write or think, at the bookshelves to read and search files, at the server racks to run commands, on the phone to use the web or a connected service (MCP), and at the whiteboard to plan or brief a helper |
+| Front porch | **Waiting for you**: a permission, a question or a plan |
+| Everywhere else | On a break: cooking, eating, watching TV, playing the piano, brushing their teeth, asleep in bed, or out in the garden |
 
-Agents from the same session wear the same colour. Leads wear a tie and helpers (subagents) wear a badge. A project keeps the same character each time, and you can click anyone to see their recent steps or rename them.
+Drag to look around, scroll or pinch to zoom, and right-drag to move. Walls that would block your view drop out of the way. Pick someone to follow them, see their recent steps, or rename them.
+
+Agents from the same session wear the same colour. Leads have a star by their name; helpers (subagents) are a little shorter and wear a badge. A project keeps the same character each time.
 
 ## Use it with Claude Code
 
@@ -20,7 +18,7 @@ You need Node 20 or later. There is nothing to install.
 
 ```sh
 npm run connect   # once: adds hooks to ~/.claude/settings.json (a backup is saved)
-npm start         # opens the office at http://localhost:4545
+npm start         # opens the house at http://localhost:4545
 ```
 
 Then start a **new** Claude Code session in any project on the same computer. `npm run disconnect` removes the hooks.
@@ -56,12 +54,15 @@ Claude Code ──hook──▶ hooks/office-hook.mjs ──POST──▶ server
 
 - `hooks/translate.mjs`: turns a hook payload into "go to the library, reading cart.ts". Change where tools send agents here.
 - `public/office.js`: the state. The server and the demo share it.
-- `public/scene.js` and `public/sprites.js`: the room and the people, all drawn in code.
+- `public/plan.js`: the floor plan as plain data. Move furniture, add a room or invent an activity here.
+- `public/house.js` and `public/person.js`: the 3D models, all made in code. `public/scene.js` moves everyone around.
+- `public/nav.js`: finds walking routes. The tests check that every spot can be reached.
+- `public/vendor/`: a copy of [Three.js](https://threejs.org) 0.188 (MIT), so there is nothing to install.
 - `npm test` runs the tests.
 
 ## Good to know
 
 - **Privacy:** the server only listens on your computer. Hooks send file names, search terms, command descriptions and the start of your prompts, never file contents, command output or full commands. Only names you choose are saved, in `data/`.
-- **Speed:** hooks run in the background, and do nothing if the office is closed.
-- **After you approve something**, the agent stays at the front desk until that step finishes, because Claude Code has no "approved" event.
-- **Cloud sessions** can't reach an office running on your computer, so only local sessions show up.
+- **Speed:** hooks run in the background, and do nothing if the house is closed.
+- **After you approve something**, the agent stays on the porch until that step finishes, because Claude Code has no "approved" event.
+- **Cloud sessions** can't reach a house running on your computer, so only local sessions show up.
