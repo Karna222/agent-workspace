@@ -52,7 +52,9 @@ export function controls(visitor, view, stage, { onClick, onLeave }) {
   listen(window, 'keydown', (e) => {
     if (e.code === 'Escape' && !locked()) return onLeave();
     const key = KEYS[e.code];
-    if (!key || typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.code === 'KeyX') return onLeave(); // the exit button can't be clicked while the mouse is steering
+    if (!key) return;
     visitor.keys.add(key);
     e.preventDefault();
   });

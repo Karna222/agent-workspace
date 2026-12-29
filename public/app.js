@@ -108,18 +108,19 @@ function renderCard(a) {
 }
 
 $('overview').onclick = () => { if (selected) select(null); else scene.overview(); };
-$('walk').onclick = () => walk(!scene.walking);
+$('walk').onclick = () => walk(true);
+$('exit').onclick = () => walk(false);
 
 function walk(on) {
   const touch = matchMedia('(pointer: coarse)').matches;
   $('stage').classList.toggle('walking', on);
-  $('overview').hidden = on;
-  $('walk').textContent = on ? 'Back to whole house' : 'Walk around inside';
+  $('overview').hidden = $('walk').hidden = on;
+  $('exit').hidden = !on;
   $('walk').blur(); // so Space and Enter don't press it again
   $('hint').hidden = !on;
   $('hint').textContent = touch
     ? 'Use the stick to walk and drag to look. Tap someone to see what they’re doing.'
-    : 'Walk with W A S D or the arrow keys, and hold Shift to run. Click the view to look with the mouse. Click someone to see what they’re doing. Press Esc to free the mouse, and again to leave.';
+    : 'Walk with W A S D or the arrow keys, and hold Shift to run. Click the view to look with the mouse. Click someone to see what they’re doing. Press X to exit, or Esc to free the mouse.';
   clearTimeout(walk.timer);
   if (on) { scene.walk(); walk.timer = setTimeout(() => { $('hint').hidden = true; }, 14_000); } else scene.leave();
 }
