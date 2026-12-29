@@ -18,13 +18,23 @@ const STEPS = {
   phone: ['Reading docs.example.com', 'Searching the web for “lazy loading”', 'Using calendar: list events'],
   board: ['Updating the plan', 'Messaging a teammate'],
 };
-const ASKS = ['Needs your OK: Installing packages', 'Has a question for you', 'Has a plan for you to approve'];
+const ASKS = [
+  ['Needs your OK: Install the payment library', 'Bash', { command: 'npm install gift-card-kit', description: 'Install the payment library' }],
+  ['Has a question for you', 'AskUserQuestion', { questions: [
+    { question: 'When should a gift card expire?', header: 'Expiry', options: [
+      { label: 'Never', description: 'Simplest for customers' }, { label: 'After 1 year', description: 'Common in shops' }, { label: 'After 5 years', description: 'Required in some places' }] },
+    { question: 'Which amounts should we sell?', header: 'Amounts', multiSelect: true, options: [
+      { label: '$10', description: 'A small thank-you' }, { label: '$25', description: 'The usual choice' }, { label: '$100', description: 'For big occasions' }] }] }],
+  ['Needs your OK: Editing pricing.css', 'Edit', { file_path: '/projects/shop/pricing.css', old_string: '.price {\n  color: gray;\n}', new_string: '.price {\n  color: black;\n  font-weight: 600;\n}' }],
+  ['Has a plan for you to approve', 'ExitPlanMode', { plan: '1. Add a gift card box to the checkout page\n2. Take the gift card off the total\n3. Test cards that are empty, expired or used twice' }],
+];
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 
 export function startDemo(onState) {
   const office = new Office();
   const timers = new Set();
-  let calls = 0;
+  let calls = 0, asked = 0;
+  const questions = new Map(); // id -> { question, seen, done }
   const send = (e) => { office.apply(e); onState({ now: Date.now(), agents: office.snapshot() }); };
   const later = (ms, fn) => {
     const t = setTimeout(() => { timers.delete(t); fn(); }, ms);
@@ -34,9 +44,18 @@ export function startDemo(onState) {
   function work(who, left, end) {
     if (left <= 0) return end();
     const next = () => later(900 + Math.random() * 2200, () => work(who, left - 1, end));
-    if (Math.random() < 0.09) {
-      send({ ...who, status: 'waiting', doing: pick(ASKS) });
-      return later(9000 + Math.random() * 7000, () => { send({ ...who, status: 'thinking' }); next(); });
+    if (!asked || Math.random() < 0.09) {
+      const [doing, tool, input] = ASKS[asked++ % ASKS.length], id = `ask${asked}`;
+      const settle = (allow) => {
+        if (!questions.delete(id)) return;
+        office.settle(id, allow);
+        send({ ...who, status: 'thinking', doing: allow ? 'Getting on with it' : 'Trying something else' });
+        next();
+      };
+      const q = { question: { tool, input, cwd: '/projects/shop' }, seen: false, settle };
+      questions.set(id, q);
+      send({ ...who, status: 'waiting', doing, ask: id });
+      return later(45000 + Math.random() * 15000, () => { if (!q.seen) settle(true); }); // answered in a terminal, say
     }
     const place = pick(['library', 'library', 'desk', 'desk', 'desk', 'terminal', 'terminal', 'phone', 'board']);
     const call = `c${calls++}`;
@@ -69,7 +88,10 @@ export function startDemo(onState) {
     send({ agent: c.agent, role: c.role, task: c.task, status: 'idle', doing: 'Finished, ready for more' });
     later(35000 + i * 15000, () => lead(c));
   });
+  const reply = (body) => ({ ok: Boolean(body), status: body ? 200 : 410, json: () => body });
   return {
+    question: (id) => { const q = questions.get(id); if (q) q.seen = true; return reply(q?.question); },
+    answer: (id, { allow }) => { const q = questions.get(id); q?.settle(allow); return reply(q && {}); },
     rename: (agent, name) => { office.rename(agent, name); onState({ now: Date.now(), agents: office.snapshot() }); },
     stop: () => timers.forEach(clearTimeout),
   };

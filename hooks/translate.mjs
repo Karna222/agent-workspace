@@ -2,6 +2,7 @@
 // Only a short description leaves this file: never file contents, tool output or full commands.
 // Payload reference: https://code.claude.com/docs/en/hooks
 
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 
 const file = (p) => (p ? String(p).split(/[\\/]/).pop() : 'a file');
@@ -41,6 +42,11 @@ export function describeTool(name = '', input = {}) {
   return at('desk', `Using ${name || 'a tool'}`);
 }
 
+// Permission requests carry no id. This tells whether a finished call is the one you were asked
+// about, without sending what the call was. An answered question comes back with answers added.
+const print = (tool, input) => createHash('sha256')
+  .update(JSON.stringify([tool, tool === 'AskUserQuestion' ? input.questions : tool === 'ExitPlanMode' ? null : input])).digest('hex').slice(0, 16);
+
 const ASKS = { AskUserQuestion: 'Has a question for you', ExitPlanMode: 'Has a plan for you to approve' };
 
 export function translate(p, at = Date.now()) {
@@ -70,20 +76,20 @@ export function translate(p, at = Date.now()) {
       if (ASKS[tool]) return { ...base, status: 'waiting', tool, call, doing: ASKS[tool] };
       const brief = tool === 'Agent' || tool === 'Task'
         ? { type: input.subagent_type || 'general-purpose', task: input.description } : undefined;
-      return { ...base, status: 'working', tool, call, brief, ...describeTool(tool, input) };
+      return { ...base, status: 'working', tool, call, print: print(tool, input), brief, ...describeTool(tool, input) };
     }
     case 'PermissionRequest':
-      if (ASKS[tool]) return { ...base, status: 'waiting', tool, doing: ASKS[tool], soft: true };
-      return { ...base, status: 'waiting', tool, doing: `Needs your OK: ${describeTool(tool, input).doing}` };
+      if (ASKS[tool]) return { ...base, status: 'waiting', tool, print: print(tool, input), doing: ASKS[tool], soft: true };
+      return { ...base, status: 'waiting', tool, print: print(tool, input), doing: `Needs your OK: ${describeTool(tool, input).doing}` };
     case 'PostToolUse': {
       const id = p.tool_response?.agentId;
       const named = id && input.description ? { id: `${p.session_id}/${id}`, task: input.description } : undefined;
-      return { ...base, end: true, tool, call, helper: named };
+      return { ...base, end: true, tool, call, print: print(tool, input), helper: named };
     }
     case 'PostToolUseFailure':
-      return { ...base, end: true, tool, call, failed: !p.is_interrupt };
+      return { ...base, end: true, tool, call, print: print(tool, input), failed: !p.is_interrupt };
     case 'PermissionDenied':
-      return { ...base, end: true, tool, call, failed: true };
+      return { ...base, end: true, tool, call, print: print(tool, input), failed: true };
     case 'Notification':
       if (!/^(permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input)$/.test(p.notification_type)) return null;
       return { ...base, status: 'waiting', doing: 'Needs your answer', soft: true };

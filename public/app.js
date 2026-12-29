@@ -1,5 +1,6 @@
 import { startDemo } from './demo.js';
 import { Scene } from './scene.js';
+import { questionForm, titleFor } from './talk.js';
 
 const $ = (id) => document.getElementById(id);
 const WORDS = { working: 'Working', thinking: 'Thinking', waiting: 'Needs you', idle: 'On a break' };
@@ -11,7 +12,9 @@ let selected = null;
 
 let scene = null;
 try {
-  scene = new Scene($('view'), { onPick: select, onChange: () => setTimeout(render), onLeave: () => walk(false) });
+  scene = new Scene($('view'), { onPick: select, onChange: () => setTimeout(render), 
+    onLeave: () => walk(false), onEscape: () => ($('talk').hidden ? walk(false) : select(null)), prompt: $('near'),
+    paused: () => !$('talk').hidden });
 } catch (err) { // no 3D graphics here: the list still works
   console.error(err);
   $('view').textContent = 'This browser can’t draw 3D graphics, but the list still shows what everyone is doing.';
@@ -34,6 +37,82 @@ function select(id) {
     scene?.focus(agent.id);
   } else scene?.overview();
   render();
+  if (agent?.asks?.length) $('talk-title').focus({ preventScroll: true });
+}
+
+// ---- answering agents ----
+
+// The link that npm start prints ends in a key. Without it you can watch, but not answer.
+const KEY = 'house-key';
+function readKey() {
+  if (location.hash.length < 10) return;
+  try { localStorage.setItem(KEY, location.hash.slice(1)); } catch {}
+  history.replaceState(null, '', location.pathname + location.search);
+  shown = null; // try again with the new key
+  render();
+}
+const key = () => { try { return localStorage.getItem(KEY) ?? ''; } catch { return ''; } };
+const live = {
+  question: (id) => fetch(`api/question?id=${encodeURIComponent(id)}`, { headers: { 'x-house-key': key() } }),
+  answer: (id, reply) => fetch('api/answer', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-house-key': key() }, body: JSON.stringify({ id, reply }),
+  }),
+};
+
+let shown = null; // the question in the panel
+async function renderTalk(agent) {
+  const id = agent?.asks?.[0] ?? null;
+  $('talk').hidden = !id;
+  $('talk-name').textContent = agent?.name ?? '';
+  if (id === shown) return;
+  shown = id;
+  if (!id) { if (!document.activeElement?.matches('#card input')) scene?.capture(); return; }
+  document.exitPointerLock?.();
+  $('hint').hidden = true;
+  $('talk-title').textContent = agent.doing;
+  $('talk-body').replaceChildren();
+  let res = null;
+  try { res = demo ? demo.question(id) : await live.question(id); } catch {}
+  if (shown !== id) return;
+  if (!res?.ok) {
+    $('talk-body').textContent = res?.status === 403 ? 'To answer from here, open the link that “npm start” printed. You can also answer where you started the session.'
+      : res?.status === 410 ? 'This was just answered somewhere else.' : 'Couldn’t reach the house server. You can answer where you started the session.';
+    return;
+  }
+  const question = await res.json();
+  if (shown !== id) return;
+  $('talk-title').textContent = titleFor(question.tool);
+  const form = questionForm(question, async (reply) => {
+    form.inert = true;
+    let sent = null;
+    try { sent = demo ? demo.answer(id, reply) : await live.answer(id, reply); } catch {}
+    if (sent?.ok) return;
+    form.inert = false;
+    say(sent?.status === 410 ? 'That was already answered somewhere else.' : 'Your answer didn’t get through. Try again, or answer where you started the session.');
+  });
+  // One question can follow another, so ignore clicks meant for the last one.
+  form.inert = true;
+  setTimeout(() => { form.inert = false; }, 700);
+  $('talk-body').replaceChildren(form);
+}
+
+const talkToNear = () => { if (scene.near && scene.near !== selected) select(scene.near); };
+$('near').onclick = talkToNear;
+$('talk-close').onclick = () => select(null);
+addEventListener('keydown', (e) => {
+  if (e.target.closest?.('input') && e.code !== 'Escape') return;
+  const plain = !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat;
+  if (e.code === 'KeyE' && scene?.walking && plain) talkToNear();
+  if (e.code === 'KeyN' && plain) nextInNeed();
+  if (e.code === 'Escape' && !scene?.walking && !$('talk').hidden) select(null);
+});
+addEventListener('hashchange', readKey);
+
+function say(text, ms = 7000) {
+  $('hint').textContent = text;
+  $('hint').hidden = false;
+  clearTimeout(say.timer);
+  say.timer = setTimeout(() => { $('hint').hidden = true; }, ms);
 }
 
 const ago = (t) => {
@@ -54,7 +133,7 @@ function render() {
   const summary = agents.length ? `${agents.length} home, ${busy} busy` : 'The house is empty';
   if ($('summary').textContent !== summary) $('summary').textContent = summary;
   $('needs').hidden = !waiting.length;
-  $('needs').textContent = waiting.length === 1 ? `${waiting[0].name} needs you` : `${waiting.length} agents need you`;
+  setText($('needs').firstElementChild, waiting.length === 1 ? `${waiting[0].name} needs you` : `${waiting.length} agents need you`);
   document.title = (waiting.length ? `(${waiting.length}) ` : '') + 'Agent house';
 
   $('empty').hidden = Boolean(demo) || agents.length > 0 || !hasServer;
@@ -64,6 +143,7 @@ function render() {
 
   renderStaff(agents);
   renderCard(agents.find((a) => a.id === selected));
+  renderTalk(agents.find((a) => a.id === selected));
 }
 
 // Rows are updated in place, never rebuilt, so a click or keyboard focus isn't lost mid-update.
@@ -103,6 +183,7 @@ function renderCard(a) {
   $('card').hidden = !a;
   if (!a) return;
   $('card-task').textContent = a.task || a.doing;
+  $('card-where').hidden = a.status !== 'waiting' || a.asks?.length > 0 || a.doing.startsWith('Stopped');
   $('card-log').replaceChildren(...a.log.map((l) =>
     el('li', { className: l.failed ? 'failed' : '' }, el('span', { textContent: l.text }), el('time', { textContent: ago(l.at) }))));
 }
@@ -117,18 +198,20 @@ function walk(on) {
   $('overview').hidden = $('walk').hidden = on;
   $('exit').hidden = !on;
   $('walk').blur(); // so Space and Enter don't press it again
-  $('hint').hidden = !on;
-  $('hint').textContent = touch
+  $('hint').hidden = true;
+  if (on) say(touch
     ? 'Use the stick to walk and drag to look. Tap someone to see what they’re doing.'
-    : 'Walk with W A S D or the arrow keys, and hold Shift to run. Click the view to look with the mouse. Click someone to see what they’re doing. Press X to exit, or Esc to free the mouse.';
-  clearTimeout(walk.timer);
-  if (on) { scene.walk(); walk.timer = setTimeout(() => { $('hint').hidden = true; }, 14_000); } else scene.leave();
+    : 'Walk with W A S D or the arrow keys, and hold Shift to run. Move the mouse to look. Click someone to see what they’re doing. Press X to exit, or Esc to free the mouse.', 14_000);
+  if (on) scene.walk(); else scene.leave();
 }
 $('close').onclick = () => select(null);
-$('needs').onclick = () => {
-  const next = state.agents.find((a) => a.status === 'waiting');
+// Each press moves on to the next one, so you can go through everybody who is waiting.
+function nextInNeed() {
+  const waiting = state.agents.filter((a) => a.status === 'waiting');
+  const next = waiting[(waiting.findIndex((a) => a.id === selected) + 1) % waiting.length];
   if (next && next.id !== selected) select(next.id);
-};
+}
+$('needs').onclick = nextInNeed;
 $('rename').onsubmit = async (e) => {
   e.preventDefault();
   const name = $('agent-name').value.trim();
@@ -162,6 +245,7 @@ function goLive() {
 
 setInterval(render, 5000); // keep the "12s" labels moving
 
+readKey();
 // With a server behind the page, show real agents. On its own, show the demo.
 try {
   const res = await fetch('api/state');

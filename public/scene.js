@@ -15,9 +15,10 @@ const SETTLE = 1800; // stay at least this long, so quick tool calls don't cause
 const VIEW = { target: [3.2, 0, 0.9], from: [0.33, 0.93, 1.02] };
 
 export class Scene {
-  constructor(stage, { onPick, onChange, onLeave }) {
+  constructor(stage, { onPick, onChange, onLeave, onEscape, prompt, paused }) {
     this.stage = stage;
-    this.onLeave = onLeave;
+    Object.assign(this, { onLeave, onEscape, prompt, paused });
+    this.near = null; // on foot: whoever you're looking at that needs an answer
     this.onChange = onChange;
     this.people = new Map();
     this.selected = null;
@@ -127,17 +128,24 @@ export class Scene {
     this.house.outlook.visible = true;
     this.scene.fog = new T.Fog('#dff0ee', 45, 135);
     this.#lens();
-    this.release = controls(this.visitor, this.renderer.domElement, this.stage, {
+    this.steering = controls(this.visitor, this.renderer.domElement, this.stage, {
       onClick: (e) => { const id = this.#at(e); if (id) this.pick(id); return id; },
       onLeave: () => this.onLeave(),
+      onEscape: () => this.onEscape(),
+      paused: this.paused,
     });
   }
+
+  /** Let the mouse look around again, after it was needed for something else. */
+  capture() { this.steering?.capture(); }
 
   /** Back to looking at the house from above. */
   leave() {
     if (!this.visitor) return;
-    this.release();
+    this.steering.stop();
+    this.steering = null;
     this.visitor = null;
+    this.#meet();
     this.house.outlook.visible = false;
     this.scene.fog = null;
     this.controls.enabled = true;
@@ -285,7 +293,7 @@ export class Scene {
           left = 0;
         }
       }
-      if (!p.path.length && p.goal !== 'walk') aim = p.spot.face;
+      if (!p.path.length && p.goal !== 'walk') aim = this.near === id ? Math.atan2(this.visitor.x - p.x, this.visitor.z - p.z) : p.spot.face;
       if (aim !== null) {
         const turn = Math.atan2(Math.sin(aim - p.face), Math.cos(aim - p.face));
         p.face += turn * (jump ? 1 : 1 - Math.exp(-dt / 75));
@@ -294,7 +302,23 @@ export class Scene {
     }
     const people = [...this.people.values()];
     this.doors.step(dt, people, this.visitor);
+    this.steering?.update();
+    if (this.visitor && this.paused()) this.visitor.turning = 0;
     this.visitor?.step(Math.min(dt, 250) / 1000, this.doors, people);
+    this.#meet();
+  }
+
+  // Look at someone who needs you and they turn to talk. Of several, the one nearest the middle of your view.
+  #meet() {
+    let near = null, best = 0;
+    if (this.visitor) for (const [id, p] of this.people) {
+      if (p.agent.status !== 'waiting' || p.path.length || p.leaving) continue;
+      const dx = p.x - this.visitor.x, dz = p.z - this.visitor.z, d = Math.hypot(dx, dz);
+      const facing = (-dx * Math.sin(this.visitor.yaw) - dz * Math.cos(this.visitor.yaw)) / d;
+      // From across the porch you must look right at them. Up close, roughly is enough.
+      if (d < 6 && facing > best && facing > (d < 1.5 ? 0.6 : 0.95) && this.#visible(p)) { best = facing; near = id; }
+    }
+    this.near = near;
   }
 
   #remove(id, p) {
@@ -424,6 +448,15 @@ export class Scene {
   // Name tags and speech bubbles are ordinary page elements floating over the picture.
   #labels(now) {
     const [w, h] = this.size, v = new T.Vector3();
+    const ahead = this.near && !this.paused() && this.people.get(this.near);
+    this.prompt.hidden = !ahead;
+    if (ahead) { // floats on their chest, clear of the face and the speech bubble
+      this.prompt.setAttribute('aria-label', `Talk to ${ahead.agent.name}`);
+      v.set(ahead.x, 0.62, ahead.z).project(this.camera);
+      const { offsetWidth: pw, offsetHeight: ph } = this.prompt;
+      const x = Math.max(8, Math.min(w - pw - 8, (v.x * 0.5 + 0.5) * w - pw / 2)), y = Math.max(8, Math.min(h - ph - 16, (0.5 - v.y * 0.5) * h - ph / 2));
+      this.prompt.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+    }
     const zoom = this.visitor ? 1.1 : 30 / this.camera.position.distanceTo(this.controls.target);
     const rank = (p) => (p.agent.id === this.selected ? 0 : p.agent.status === 'waiting' ? 1 : p.agent.status === 'idle' ? 3 : 2);
     const list = [...this.people.values()].sort((a, b) => rank(a) - rank(b) || b.changed - a.changed);
