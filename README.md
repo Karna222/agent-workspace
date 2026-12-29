@@ -10,6 +10,8 @@ A 3D house where your AI agents live. Each one is a character with a name and a 
 
 Drag to look around, scroll or pinch to zoom, and right-drag to move. Walls that would block your view drop out of the way. Pick someone to follow them, see their recent steps, or rename them.
 
+Press **Walk around inside** to visit in first person. Walk with W A S D or the arrow keys, hold Shift to run, and look with the mouse. On a phone, use the stick and drag to look. Press X or **Exit first person** to leave. Doors open for you, and people look up when you come close.
+
 Agents from the same session wear the same colour. Leads have a star by their name; helpers (subagents) are a little shorter and wear a badge. A project keeps the same character each time.
 
 ## Use it with Claude Code
@@ -56,7 +58,7 @@ Claude Code ──hook──▶ hooks/office-hook.mjs ──POST──▶ server
 - `public/office.js`: the state. The server and the demo share it.
 - `public/plan.js`: the floor plan as plain data. Move furniture, add a room or invent an activity here.
 - `public/house.js` and `public/person.js`: the 3D models, all made in code. `public/scene.js` moves everyone around.
-- `public/nav.js`: finds walking routes. `public/doors.js` opens and closes the doors. The tests check that every spot can be reached.
+- `public/nav.js`: finds walking routes. `public/doors.js` opens and closes the doors, and `public/walk.js` is first person. The tests check that every spot can be reached.
 - `public/vendor/`: a copy of [Three.js](https://threejs.org) 0.188 (MIT), so there is nothing to install.
 - `npm test` runs the tests.
 

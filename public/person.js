@@ -201,7 +201,7 @@ export class Person {
   }
 
   /** Move towards a pose. `t` is time in seconds, `dt` the step; still = no motion. */
-  pose(name, t, dt, { y = 0, still = false } = {}) {
+  pose(name, t, dt, { y = 0, still = false, gaze = null } = {}) {
     if (still) t = 0;
     const want = POSES[name](t);
     const k = still || this.now.name === undefined ? 1 : 1 - Math.exp(-dt * 11);
@@ -213,7 +213,7 @@ export class Person {
     this.hips.position.y = go('hip', HIP + (want.sit ? 0.12 : 0) + (want.bob ?? 0));
     this.hips.rotation.y = go('hipTurn', want.hipTurn ?? 0);
     this.chest.rotation.set(go('lean', want.lean ?? 0), go('twist', want.twist ?? 0), go('sway', want.sway ?? 0));
-    this.head.rotation.set(go('nod', want.nod ?? 0), go('look', want.look ?? 0), go('cock', want.cock ?? 0));
+    this.head.rotation.set(go('nod', want.nod ?? 0), go('look', gaze ?? want.look ?? 0), go('cock', want.cock ?? 0));
     for (const [arm, id, s] of [[this.armL, 'L', 1], [this.armR, 'R', -1]]) {
       const [x, z, turn = 0] = want['arm' + id] ?? [0, 0.12];
       arm.rotation.set(go('ax' + id, x), go('ay' + id, turn * s), go('az' + id, z * s));

@@ -11,11 +11,11 @@ let selected = null;
 
 let scene = null;
 try {
-  scene = new Scene($('view'), { onPick: select, onChange: () => setTimeout(render) });
+  scene = new Scene($('view'), { onPick: select, onChange: () => setTimeout(render), onLeave: () => walk(false) });
 } catch (err) { // no 3D graphics here: the list still works
   console.error(err);
   $('view').textContent = 'This browser can’t draw 3D graphics, but the list still shows what everyone is doing.';
-  $('overview').hidden = true;
+  $('overview').hidden = $('walk').hidden = true;
 }
 
 function take(next) {
@@ -108,6 +108,22 @@ function renderCard(a) {
 }
 
 $('overview').onclick = () => { if (selected) select(null); else scene.overview(); };
+$('walk').onclick = () => walk(true);
+$('exit').onclick = () => walk(false);
+
+function walk(on) {
+  const touch = matchMedia('(pointer: coarse)').matches;
+  $('stage').classList.toggle('walking', on);
+  $('overview').hidden = $('walk').hidden = on;
+  $('exit').hidden = !on;
+  $('walk').blur(); // so Space and Enter don't press it again
+  $('hint').hidden = !on;
+  $('hint').textContent = touch
+    ? 'Use the stick to walk and drag to look. Tap someone to see what they’re doing.'
+    : 'Walk with W A S D or the arrow keys, and hold Shift to run. Click the view to look with the mouse. Click someone to see what they’re doing. Press X to exit, or Esc to free the mouse.';
+  clearTimeout(walk.timer);
+  if (on) { scene.walk(); walk.timer = setTimeout(() => { $('hint').hidden = true; }, 14_000); } else scene.leave();
+}
 $('close').onclick = () => select(null);
 $('needs').onclick = () => {
   const next = state.agents.find((a) => a.status === 'waiting');

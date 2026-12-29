@@ -5,17 +5,19 @@ import { OrbitControls } from './vendor/OrbitControls.js';
 import { RoomEnvironment } from './vendor/RoomEnvironment.js';
 import { Doors, doorAhead } from './doors.js';
 import { buildHouse, setScreen } from './house.js';
-import { route } from './nav.js';
+import { inSight, route } from './nav.js';
 import { Person, lookFor } from './person.js';
-import { GATE, LIFE, STROLL, WORK, roomAt } from './plan.js';
+import { DOORS, GATE, LIFE, STROLL, WORK, roomAt } from './plan.js';
+import { EYES, Visitor, controls } from './walk.js';
 
 const SPEED = 3.1; // metres a second
 const SETTLE = 1800; // stay at least this long, so quick tool calls don't cause jitter
 const VIEW = { target: [3.2, 0, 0.9], from: [0.33, 0.93, 1.02] };
 
 export class Scene {
-  constructor(stage, { onPick, onChange }) {
+  constructor(stage, { onPick, onChange, onLeave }) {
     this.stage = stage;
+    this.onLeave = onLeave;
     this.onChange = onChange;
     this.people = new Map();
     this.selected = null;
@@ -37,7 +39,8 @@ export class Scene {
     const env = new T.PMREMGenerator(r);
     this.scene.environment = env.fromScene(new RoomEnvironment(), 0.04).texture;
     this.scene.environmentIntensity = 0.34;
-    this.scene.add(new T.HemisphereLight('#e4f3ff', '#d9b98c', 1.15));
+    this.sky = new T.HemisphereLight('#e4f3ff', '#d9b98c', 1.15);
+    this.scene.add(this.sky);
     const sun = new T.DirectionalLight('#ffe6bd', 2.9);
     sun.position.set(15.2, 21, 12);
     sun.target.position.set(3.7, 0, 1);
@@ -60,7 +63,7 @@ export class Scene {
     let down = null;
     r.domElement.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; });
     r.domElement.addEventListener('pointerup', (e) => {
-      if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 6) { const id = this.#at(e); if (id) onPick(id); }
+      if (!this.visitor && down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 6) { const id = this.#at(e); if (id) onPick(id); }
     });
     this.pick = onPick;
     new ResizeObserver(() => this.#resize()).observe(stage);
@@ -112,7 +115,46 @@ export class Scene {
     return { room: roomAt(p.x, p.z).name, activity: break_ && !p.path.length ? p.life.doing : break_ ? 'Taking a break' : null };
   }
 
+  get walking() { return Boolean(this.visitor); }
+
+  /** Step into the house in first person, starting on the front path. */
+  walk() {
+    if (this.visitor) return;
+    this.flight = null;
+    this.follow = false;
+    this.controls.enabled = false;
+    this.visitor = new Visitor();
+    this.house.outlook.visible = true;
+    this.scene.fog = new T.Fog('#dff0ee', 45, 135);
+    this.#lens();
+    this.release = controls(this.visitor, this.renderer.domElement, this.stage, {
+      onClick: (e) => { const id = this.#at(e); if (id) this.pick(id); return id; },
+      onLeave: () => this.onLeave(),
+    });
+  }
+
+  /** Back to looking at the house from above. */
+  leave() {
+    if (!this.visitor) return;
+    this.release();
+    this.visitor = null;
+    this.house.outlook.visible = false;
+    this.scene.fog = null;
+    this.controls.enabled = true;
+    this.settled = false; // put the walls back at once
+    this.#lens();
+    this.overview(true);
+  }
+
+  // From above, a long lens keeps the house looking like a model. On foot, a wide one.
+  #lens() {
+    this.sky.intensity = this.visitor ? 2 : 1.15; // indoors needs more light
+    Object.assign(this.camera, this.visitor ? { fov: 64, near: 0.07, far: 260 } : { fov: 26, near: 1, far: 160 });
+    this.camera.updateProjectionMatrix();
+  }
+
   overview(now = false) {
+    if (this.visitor) return;
     this.follow = false;
     const wide = this.camera.aspect;
     // Fit the whole plot, or on a narrow screen most of the house.
@@ -123,7 +165,7 @@ export class Scene {
 
   focus(id) {
     const p = this.people.get(id);
-    if (!p) return;
+    if (!p || this.visitor) return;
     this.follow = true;
     const from = this.camera.position.clone().sub(this.controls.target);
     this.#fly(new T.Vector3(p.x, 0.8, p.z), from.setLength(Math.min(from.length(), 19)));
@@ -250,7 +292,9 @@ export class Scene {
       }
       if (p.leaving && p.goal === 'gate' && !p.path.length) this.#remove(id, p);
     }
-    this.doors.step(dt, [...this.people.values()]);
+    const people = [...this.people.values()];
+    this.doors.step(dt, people, this.visitor);
+    this.visitor?.step(Math.min(dt, 250) / 1000, this.doors, people);
   }
 
   #remove(id, p) {
@@ -278,7 +322,7 @@ export class Scene {
       const pose = this.#poseOf(p);
       p.body.root.position.set(p.x, 0.01, p.z);
       p.body.root.rotation.y = p.face;
-      p.body.pose(pose, t + p.seed, dt, { y: p.spot?.y, still });
+      p.body.pose(pose, t + p.seed, dt, { y: p.spot?.y, still, gaze: this.#gaze(p) });
       if (!p.path.length) this.house.playing.add(p.goal);
       if (!p.path.length && p.goal === 'desk') typing.add(p.spots.desk);
       if (!p.path.length && p.goal === 'terminal' && p.agent.status === 'working') this.house.busyRacks = true;
@@ -292,14 +336,18 @@ export class Scene {
     // Tall walls drop when they stand between you and the rooms.
     const { x, z } = this.camera.position.clone().sub(this.controls.target).setY(0).normalize();
     for (const s of this.house.sides) {
-      const want = x * s.normal[0] + z * s.normal[1] > 0.12 ? 0 : 1;
-      s.height += (want - s.height) * (still || !this.settled ? 1 : 1 - Math.exp(-dt * 9));
+      const want = this.visitor ? 1 : !s.normal ? 0 : x * s.normal[0] + z * s.normal[1] > 0.12 ? 0 : 1;
+      s.height += (want - s.height) * (still || this.visitor || !this.settled ? 1 : 1 - Math.exp(-dt * 9));
       s.group.scale.y = Math.max(s.height, 0.001);
       s.group.visible = s.height > 0.02;
     }
     this.settled = true;
 
-    if (this.follow && this.selected) {
+    if (this.visitor) {
+      const { x: vx, z: vz, yaw, pitch } = this.visitor;
+      this.camera.position.set(vx, EYES, vz);
+      this.camera.rotation.set(pitch, yaw, 0, 'YXZ');
+    } else if (this.follow && this.selected) {
       const p = this.people.get(this.selected);
       if (p) {
         const to = new T.Vector3(p.x, 0.8, p.z);
@@ -319,7 +367,7 @@ export class Scene {
       this.camera.position.copy(this.controls.target).add(offset);
       if (offset.distanceTo(this.flight.offset) < 0.05 && this.controls.target.distanceTo(this.flight.target) < 0.05) this.flight = null;
     }
-    this.controls.update();
+    if (!this.visitor) this.controls.update();
     this.renderer.render(this.scene, this.camera);
     this.#labels(now);
   }
@@ -335,14 +383,31 @@ export class Scene {
     if (!this.follow && Math.abs(before - w / h) > 0.15) this.overview(true);
   }
 
+  // People look up when you come close, if you're roughly in front of them.
+  #gaze(p) {
+    if (!this.visitor || p.path.length || p.spot?.y) return null;
+    const dx = this.visitor.x - p.x, dz = this.visitor.z - p.z;
+    if (Math.hypot(dx, dz) > 2.4 || !this.#visible(p)) return null;
+    const turn = Math.atan2(Math.sin(Math.atan2(dx, dz) - p.face), Math.cos(Math.atan2(dx, dz) - p.face));
+    return Math.abs(turn) < 1.9 ? Math.max(-1.1, Math.min(1.1, turn)) : null;
+  }
+
+  // On foot you can't see through walls, so names behind them stay hidden too.
+  #visible(p) {
+    if (!this.visitor) return true;
+    const shut = DOORS.filter((_, i) => !this.doors.isOpen(i)).map((d) => [d.x - d.width / 2, d.x + d.width / 2, d.z - 0.05, d.z + 0.05]);
+    return inSight(this.visitor.x, this.visitor.z, p.x, p.z, shut);
+  }
+
+  /** Who is under the pointer, or in the middle of the view if there is no pointer. */
   #at(e) {
     const box = this.stage.getBoundingClientRect();
     const ray = new T.Raycaster();
-    ray.setFromCamera(new T.Vector2(((e.clientX - box.left) / box.width) * 2 - 1, 1 - ((e.clientY - box.top) / box.height) * 2), this.camera);
-    let best = null, score = 0.75;
+    ray.setFromCamera(e ? new T.Vector2(((e.clientX - box.left) / box.width) * 2 - 1, 1 - ((e.clientY - box.top) / box.height) * 2) : new T.Vector2(), this.camera);
+    let best = null, score = this.visitor ? 0.5 : 0.75;
     for (const p of this.people.values()) {
       const d = ray.ray.distanceToPoint(new T.Vector3(p.x, 0.8, p.z));
-      if (d < score && !p.leaving) { score = d; best = p.agent.id; }
+      if (d < score && !p.leaving && this.#visible(p)) { score = d; best = p.agent.id; }
     }
     return best;
   }
@@ -359,7 +424,7 @@ export class Scene {
   // Name tags and speech bubbles are ordinary page elements floating over the picture.
   #labels(now) {
     const [w, h] = this.size, v = new T.Vector3();
-    const zoom = 30 / this.camera.position.distanceTo(this.controls.target);
+    const zoom = this.visitor ? 1.1 : 30 / this.camera.position.distanceTo(this.controls.target);
     const rank = (p) => (p.agent.id === this.selected ? 0 : p.agent.status === 'waiting' ? 1 : p.agent.status === 'idle' ? 3 : 2);
     const list = [...this.people.values()].sort((a, b) => rank(a) - rank(b) || b.changed - a.changed);
     const boxes = [];
@@ -374,7 +439,7 @@ export class Scene {
       const sit = !p.path.length && ['type', 'sofa', 'eat', 'readSit', 'bench'].includes(p.spot?.pose) ? 0.12 : 0;
       v.set(p.x + (lying ? 1.3 : 0), tall + sit, p.z).project(this.camera);
       const x = (v.x * 0.5 + 0.5) * w, y = (0.5 - v.y * 0.5) * h;
-      const off = p.leaving || v.z > 1 || x < 0 || y < 0 || x > w || y > h;
+      const off = p.leaving || v.z > 1 || !this.#visible(p) || x < 0 || y < 0 || x > w || y > h;
       const { status, name, doing, id } = p.agent, chosen = id === this.selected, waiting = status === 'waiting';
       const [tw, th] = measure(p.tag, `${name}|${waiting}|${chosen}|${p.agent.lead}`, name, `tag${waiting ? ' waiting' : ''}${chosen ? ' chosen' : ''}${p.agent.lead ? '' : ' lead'}`);
       let ty = y - th - 2;

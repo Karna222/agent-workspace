@@ -88,7 +88,7 @@ export function buildHouse(scene) {
   }
   garden(scene, b);
   b.finish(scene);
-  return { sides, live, screens: ctx.screens, doors: swing };
+  return { outlook: outlook(scene), sides, live, screens: ctx.screens, doors: swing };
 }
 
 // ---- floors and walls ----
@@ -150,7 +150,13 @@ function walls(scene, low) {
       cover(low, f, t, 0, LOW);
       slab(low, WHITE, f - 0.02, t + 0.02, 0, 0.26, LOW, LOW + 0.05, { r: 0.015 });
     }
-    if (!side) continue;
+    if (!side) { // the top half of an inside wall only shows when you walk around in first person
+      const top = new Builder(), Y = LOW + 0.05;
+      for (const [f, t] of pieces(wall, doors)) cover(top, f, t, Y, HIGH);
+      for (const [c, w] of doors) cover(top, c - w / 2, c + w / 2, HEAD, HIGH);
+      sides.push({ group: raise(scene, top, Y), height: 0 });
+      continue;
+    }
 
     // The upper half lives in its own group, so it can drop out of the way of the camera.
     const up = new Builder();
@@ -171,14 +177,66 @@ function walls(scene, low) {
     }
     slab(up, WHITE, wall.from - 0.1, wall.to + 0.1, 0, 0.3, HIGH, HIGH + 0.07, { r: 0.02 });
     DECOR[side]?.(up);
-    const group = up.finish(new T.Group());
-    group.position.y = Y;
-    for (const m of group.children) m.position.y = -Y;
-    scene.add(group);
+    const group = raise(scene, up, Y, true);
     const normal = { north: [0, -1], south: [0, 1], west: [-1, 0], east: [1, 0] }[side];
     sides.push({ group, normal, at, height: 1 });
   }
   return sides;
+}
+
+// A group that grows up from height y.
+function raise(scene, b, y, shadows = false) {
+  const group = b.finish(new T.Group());
+  group.position.y = y;
+  for (const m of group.children) { m.position.y = -y; m.castShadow &&= shadows; }
+  scene.add(group);
+  return group;
+}
+
+/** Ceilings, sky and hills: only needed when you're walking around in first person. */
+function outlook(scene) {
+  const b = new Builder(), group = new T.Group();
+  for (const r of ROOMS) {
+    const x = (r.x0 + r.x1) / 2, z = (r.z0 + r.z1) / 2, w = r.x1 - r.x0, d = r.z1 - r.z0;
+    b.place(x, z).box('#f4ead9', 0, HIGH + 0.05, 0, w, 0.04, d, { r: 0, mat: 'glow' });
+    const across = Math.max(1, Math.round(w / 5)), deep = Math.max(1, Math.round(d / 5));
+    for (let i = 0; i < across; i++) for (let k = 0; k < deep; k++) {
+      const lx = ((i + 0.5) / across - 0.5) * w, lz = ((k + 0.5) / deep - 0.5) * d;
+      b.tube(WHITE, lx, HIGH - 0.03, lz, 0.27, 0.08, { n: 28 }).tube(r.id === 'games' ? '#ffd0f0' : '#fff3c4', lx, HIGH - 0.05, lz, 0.21, 0.03, { mat: 'glow', n: 28 });
+    }
+  }
+  // a flat roof with a deep edge
+  b.place(0, -1).box('#c96f4a', 0, HIGH + 0.09, 0, 24.9, 0.2, 14.9, { r: 0.05 });
+  b.place(15.4, -3.6).box('#c96f4a', 0, HIGH + 0.09, 0, 7.0, 0.2, 9.7, { r: 0.05 });
+  b.finish(group);
+  for (const m of group.children) { m.castShadow = false; m.receiveShadow = false; }
+
+  const plain = (geometry, material) => { const m = new T.Mesh(geometry, material); group.add(m); return m; };
+  plain(new T.CircleGeometry(150, 48).rotateX(-PI / 2), new T.MeshStandardMaterial({ color: '#8cc65c', roughness: 1 })).position.y = -0.09;
+  const hill = new T.SphereGeometry(1, 24, 12), greens = ['#7fbf5a', '#93cd68', '#6fb155'].map((color) => new T.MeshStandardMaterial({ color, roughness: 1 }));
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * PI * 2 + rand() * 0.2, r = 72 + rand() * 30, m = plain(hill, greens[i % 3]);
+    m.position.set(Math.sin(a) * r, -2, Math.cos(a) * r);
+    m.scale.set(16 + rand() * 12, 7 + rand() * 8, 16);
+  }
+  const wood = new Builder();
+  for (let i = 0; i < 44; i++) { const a = (i / 44) * PI * 2, r = 31 + rand() * 24; wood.place(3.7 + Math.sin(a) * r, 1.5 + Math.cos(a) * r, rand() * 6); tree(wood, 1.1 + rand() * 0.7); }
+  wood.finish(group);
+  for (const m of group.children) m.castShadow = false;
+
+  const dome = new T.SphereGeometry(140, 24, 16), p = dome.attributes.position, colours = new Float32Array(p.count * 3), c = new T.Color();
+  for (let i = 0; i < p.count; i++) c.set('#e6f4f4').lerp(new T.Color('#62b8ea'), Math.min(1, Math.max(0, p.getY(i) / 95))).toArray(colours, i * 3);
+  dome.setAttribute('color', new T.BufferAttribute(colours, 3));
+  plain(dome, new T.MeshBasicMaterial({ vertexColors: true, side: T.BackSide, toneMapped: false, fog: false }));
+  const cloud = new T.MeshBasicMaterial({ color: '#ffffff', fog: false, toneMapped: false }), puff = new T.SphereGeometry(1, 14, 10);
+  for (let i = 0; i < 9; i++) for (let k = 0; k < 4; k++) {
+    const a = i * 0.7, m = plain(puff, cloud);
+    m.position.set(Math.sin(a) * 105 + (k - 1.5) * 5 * Math.cos(a), 38 + (i % 3) * 9 + (k % 2) * 1.5, Math.cos(a) * 105 - (k - 1.5) * 5 * Math.sin(a));
+    m.scale.set(4.6 - Math.abs(k - 1.5), 2.6 - Math.abs(k - 1.5) * 0.6, 4.6 - Math.abs(k - 1.5));
+  }
+  group.visible = false;
+  scene.add(group);
+  return group;
 }
 
 // Double doors, each half on its own hinge. Returns a function per door: 0 is shut, 1 is open.
