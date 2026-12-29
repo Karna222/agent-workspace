@@ -218,8 +218,9 @@ export class Office {
     if (a.wait) {
       // Calls made in the same batch as the question don't answer it. A later one does:
       // the agent has moved on, so the question was turned down or settled elsewhere.
-      if (e.call && (a.asks.length || at - a.wait.at < 1500)) {
-        a.running.set(e.call, job);
+      // With a question still open, nothing else moves it off the porch.
+      if (a.asks.length || (e.call && at - a.wait.at < 1500)) {
+        if (e.call) a.running.set(e.call, job);
         return;
       }
       a.wait = null;

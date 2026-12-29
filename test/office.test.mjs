@@ -66,6 +66,17 @@ test('questions and plans wait at the front desk until answered', () => {
   assert.equal(o.snapshot()[0].status, 'thinking');
 });
 
+test('an open question keeps its agent on the porch, whatever else it starts', () => {
+  const office = new Office();
+  const now = Date.now();
+  office.apply({ agent: 'a', status: 'waiting', doing: 'Needs your OK', ask: 'q1', at: now - 9000 }, now);
+  office.apply({ agent: 'a', status: 'working', doing: 'Briefing a helper', at: now - 5000 }, now);
+  office.apply({ agent: 'a', status: 'working', doing: 'Reading', call: 'c1', at: now - 4000 }, now);
+  assert.equal(office.snapshot()[0].status, 'waiting');
+  office.settle('q1', true, now);
+  assert.equal(office.snapshot()[0].doing, 'Reading');
+});
+
 test('helpers join their lead with the task they were given, in either order', () => {
   const brief = ['PreToolUse', { tool_name: 'Agent', tool_use_id: 'g', tool_input: { subagent_type: 'Explore', description: 'Find the bug' } }];
   for (const steps of [[[0, ...brief], [5, 'SubagentStart', sub]], [[-9, 'SessionStart'], [5, 'SubagentStart', sub], [0, ...brief]]]) {

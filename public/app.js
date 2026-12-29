@@ -13,7 +13,7 @@ let selected = null;
 let scene = null;
 try {
   scene = new Scene($('view'), { onPick: select, onChange: () => setTimeout(render), 
-    onLeave: () => walk(false), onEscape: () => ($('talk').hidden ? walk(false) : select(null)), onNear: near,
+    onLeave: () => walk(false), onEscape: () => ($('talk').hidden ? walk(false) : select(null)), prompt: $('near'),
     paused: () => !$('talk').hidden });
 } catch (err) { // no 3D graphics here: the list still works
   console.error(err);
@@ -96,13 +96,6 @@ async function renderTalk(agent) {
   $('talk-body').replaceChildren(form);
 }
 
-function near(id) {
-  const agent = state.agents.find((a) => a.id === id);
-  $('near').hidden = !agent;
-  if (!agent) return;
-  $('hint').hidden = true;
-  $('near').firstElementChild.textContent = `Talk to ${agent.name}`;
-}
 const talkToNear = () => { if (scene.near && scene.near !== selected) select(scene.near); };
 $('near').onclick = talkToNear;
 $('talk-close').onclick = () => select(null);

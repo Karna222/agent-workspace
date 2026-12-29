@@ -15,10 +15,10 @@ const SETTLE = 1800; // stay at least this long, so quick tool calls don't cause
 const VIEW = { target: [3.2, 0, 0.9], from: [0.33, 0.93, 1.02] };
 
 export class Scene {
-  constructor(stage, { onPick, onChange, onLeave, onEscape, onNear, paused }) {
+  constructor(stage, { onPick, onChange, onLeave, onEscape, prompt, paused }) {
     this.stage = stage;
-    Object.assign(this, { onLeave, onEscape, onNear, paused });
-    this.near = null; // someone beside you, on foot, who needs an answer
+    Object.assign(this, { onLeave, onEscape, prompt, paused });
+    this.near = null; // on foot: whoever you're looking at that needs an answer
     this.onChange = onChange;
     this.people = new Map();
     this.selected = null;
@@ -307,18 +307,17 @@ export class Scene {
     this.#meet();
   }
 
-  // Walk up to someone who needs you and they turn to talk. You must be roughly facing them.
+  // Look at someone who needs you and they turn to talk. Of several, the one nearest the middle of your view.
   #meet() {
-    let near = null, best = 2.6;
+    let near = null, best = 0;
     if (this.visitor) for (const [id, p] of this.people) {
       if (p.agent.status !== 'waiting' || p.path.length || p.leaving) continue;
       const dx = p.x - this.visitor.x, dz = p.z - this.visitor.z, d = Math.hypot(dx, dz);
       const facing = (-dx * Math.sin(this.visitor.yaw) - dz * Math.cos(this.visitor.yaw)) / d;
-      if (d < best && (facing > 0.6 || d < 0.6) && this.#visible(p)) { best = d; near = id; }
+      // From across the porch you must look right at them. Up close, roughly is enough.
+      if (d < 6 && facing > best && facing > (d < 1.5 ? 0.6 : 0.95) && this.#visible(p)) { best = facing; near = id; }
     }
-    if (near === this.near) return;
     this.near = near;
-    this.onNear(near);
   }
 
   #remove(id, p) {
@@ -448,6 +447,15 @@ export class Scene {
   // Name tags and speech bubbles are ordinary page elements floating over the picture.
   #labels(now) {
     const [w, h] = this.size, v = new T.Vector3();
+    const ahead = this.near && !this.paused() && this.people.get(this.near);
+    this.prompt.hidden = !ahead;
+    if (ahead) { // floats on their chest, clear of the face and the speech bubble
+      this.prompt.setAttribute('aria-label', `Talk to ${ahead.agent.name}`);
+      v.set(ahead.x, 0.62, ahead.z).project(this.camera);
+      const { offsetWidth: pw, offsetHeight: ph } = this.prompt;
+      const x = Math.max(8, Math.min(w - pw - 8, (v.x * 0.5 + 0.5) * w - pw / 2)), y = Math.max(8, Math.min(h - ph - 16, (0.5 - v.y * 0.5) * h - ph / 2));
+      this.prompt.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+    }
     const zoom = this.visitor ? 1.1 : 30 / this.camera.position.distanceTo(this.controls.target);
     const rank = (p) => (p.agent.id === this.selected ? 0 : p.agent.status === 'waiting' ? 1 : p.agent.status === 'idle' ? 3 : 2);
     const list = [...this.people.values()].sort((a, b) => rank(a) - rank(b) || b.changed - a.changed);

@@ -49,11 +49,13 @@ kbd { margin-left: 6px; padding: 1px 8px 2px; white-space: nowrap; border-radius
 @media (pointer: coarse) {
   kbd { display: none; }
   .stick { display: block; }
-  #near { bottom: 142px; }
   #hint { left: 0; right: 0; bottom: auto; top: 112px; width: min(320px, calc(100% - 32px)); margin: auto; font-size: 14px; }
 }
 
-#near { position: absolute; left: 0; right: 0; bottom: 20px; width: fit-content; margin: auto; }
+#near { position: absolute; top: 0; left: 0; padding: 4px 14px 4px 6px; white-space: nowrap; box-shadow: 0 3px 0 rgb(35 31 58 / .35); }
+#near kbd { margin: 0 4px 0 0; }
+#near span { display: none; }
+@media (pointer: coarse) { #near { padding: 4px 14px; } #near span { display: inline; } }
 #talk { position: absolute; left: 0; right: 0; bottom: 20px; z-index: 3; display: flex; flex-direction: column; width: min(600px, calc(100% - 40px)); max-height: calc(100% - 130px); margin: auto; padding: 22px 22px 18px; border: 3px solid var(--ink); border-radius: 18px; background: var(--paper); }
 .walking #talk { max-height: calc(100% - 165px); } /* keep the exit button in view */
 #talk-name { position: absolute; top: -17px; left: 18px; padding: 2px 14px 4px; border: 3px solid var(--ink); border-radius: 12px; background: var(--yellow); font: 600 18px/1.2 "Fredoka", system-ui, sans-serif; }
