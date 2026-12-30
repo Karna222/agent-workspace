@@ -2,6 +2,7 @@
 // Units are metres. +x is east, +z is south (towards the viewer).
 // Angles: 0 faces south, PI/2 east, PI north, -PI/2 west.
 
+import { DHOL, PLACES as BHANGRA } from './bhangra.js';
 import { GARBO, PLACES as GARBA } from './garba.js';
 
 const { PI } = Math;
@@ -108,8 +109,8 @@ export const FURNITURE = [
   ['vegPatch', 17.0, 4.2, SOUTH, 3.0, 4.2], ['hammock', 19.3, 8.5, SOUTH, 3.4, 0.9],
   ['picnicTable', 9.7, 10.0, SOUTH, 2.2, 2.0], ['barbecue', 14.2, 9.6, NORTH, 0.8, 0.6],
   ['flowerBed', -8.4, 6.55, SOUTH, 6.6, 0.6], ['flowerBed', 7.7, 6.55, SOUTH, 7.6, 0.6], ['flowerBed', 12.6, 3.6, EAST, 0.6, 4.2],
-  ['mailbox', 0.55, 12.8, SOUTH, 0.4, 0.4], ['cat', 1.7, 6.55, SOUTH, 0, 0], ['ball', -3.7, 9.9, SOUTH, 0, 0], ['garbo', GARBO.x, GARBO.z, SOUTH, 0.6, 0.6],
-  ['steppingStones', 0, 0, SOUTH, 0, 0],
+  ['mailbox', 0.55, 12.8, SOUTH, 0.4, 0.4], ['cat', 1.7, 6.55, SOUTH, 0, 0], ['ball', 12.3, 10.9, SOUTH, 0, 0], ['garbo', GARBO.x, GARBO.z, SOUTH, 0.6, 0.6],
+  ['danceFloor', DHOL.x, DHOL.z, SOUTH, 0, 0], ['steppingStones', 0, 0, SOUTH, 0, 0],
 ];
 
 const line = (n, x, z, dx, dz, face, pose, extra) =>
@@ -143,6 +144,7 @@ export const LIFE = [
   { id: 'darts', doing: 'Throwing darts', weight: 1, spots: [{ x: 17.6, z: -5.6, face: NORTH, pose: 'darts' }] },
   { id: 'walk', doing: 'Walking in the garden', weight: 3, spots: Array.from({ length: 12 }, () => ({ x: 4.6, z: 8.4, face: SOUTH, pose: 'stand' })) },
   { id: 'garba', doing: 'Dancing garba', weight: 2, spots: GARBA },
+  { id: 'bhangra', doing: 'Dancing bhangra', weight: 2, spots: BHANGRA },
   { id: 'bench', doing: 'Sitting by the pond', weight: 1.5, spots: line(2, -9.85, 7.8, 0.9, 0, SOUTH, 'bench') },
   { id: 'water', doing: 'Watering the garden', weight: 2, spots: [{ x: 14.9, z: 4.2, face: EAST, pose: 'water' }, { x: 6.2, z: 7.5, face: NORTH, pose: 'water' }, { x: -6.4, z: 7.5, face: NORTH, pose: 'water' }] },
   { id: 'picnic', doing: 'Having a picnic', weight: 1.5, spots: [...line(2, 9.2, 9.0, 1.0, 0, SOUTH, 'eat'), ...line(2, 9.2, 11.0, 1.0, 0, NORTH, 'eat')] },
@@ -152,5 +154,5 @@ export const LIFE = [
 ];
 
 // A walk in the garden goes between random points from this list.
-export const STROLL = [[-12, 9.2], [-6.2, 12.4], [-5.2, 9], [-2.6, 11.4], [0.4, 10.4], [4.4, 12.4], [4.6, 8.4], [7.4, 8.2], [12.2, 8.2], [12.4, 12.4],
+export const STROLL = [[-12, 9.2], [-6.2, 12.4], [-6.7, 8.5], [-1.2, 12.2], [0.4, 10.4], [4.4, 12.4], [4.6, 8.4], [7.4, 8.2], [12.2, 8.2], [12.4, 12.4],
   [15.8, 12.2], [16.6, 8], [20.2, 5.2], [13.7, 4.6], [13.7, 2], [20.4, 2.4], [20.2, -3.6], [16, -9.4], [8, -9.4], [-11, -9.4], [-13.4, 0], [-13.4, -6]];

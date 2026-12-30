@@ -18,7 +18,7 @@ try {
 } catch (err) { // no 3D graphics here: the list still works
   console.error(err);
   $('view').textContent = 'This browser can’t draw 3D graphics, but the list still shows what everyone is doing.';
-  $('overview').hidden = $('walk').hidden = $('garba').hidden = true;
+  $('overview').hidden = $('walk').hidden = $('garba').hidden = $('bhangra').hidden = true;
 }
 
 function take(next) {
@@ -104,7 +104,8 @@ addEventListener('keydown', (e) => {
   const plain = !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat;
   if (e.code === 'KeyE' && scene?.walking && plain) talkToNear();
   if (e.code === 'KeyN' && plain) nextInNeed();
-  if (e.code === 'KeyG' && plain && $('talk').hidden) startGarba();
+  if (e.code === 'KeyG' && plain && $('talk').hidden) startDance('garba');
+  if (e.code === 'KeyB' && plain && $('talk').hidden) startDance('bhangra');
   if (e.code === 'Escape' && !scene?.walking && !$('talk').hidden) select(null);
 });
 addEventListener('hashchange', readKey);
@@ -192,23 +193,23 @@ function renderCard(a) {
 $('overview').onclick = () => { if (selected) select(null); else scene.overview(); };
 $('walk').onclick = () => walk(true);
 $('exit').onclick = () => walk(false);
-$('garba').onclick = startGarba;
+for (const id of ['garba', 'bhangra']) $(id).onclick = () => startDance(id);
 
-function startGarba() {
+function startDance(id) {
   if (selected) select(null);
-  if (scene && !scene.garba()) say('Everyone is busy right now. Agents dance when they’re on a break.');
+  if (scene && !scene.dance(id)) say('Everyone is busy right now. Agents dance when they’re on a break.');
 }
 
 function walk(on) {
   const touch = matchMedia('(pointer: coarse)').matches;
   $('stage').classList.toggle('walking', on);
-  $('overview').hidden = $('walk').hidden = $('garba').hidden = on;
+  $('overview').hidden = $('walk').hidden = $('garba').hidden = $('bhangra').hidden = on;
   $('exit').hidden = !on;
   $('walk').blur(); // so Space and Enter don't press it again
   $('hint').hidden = true;
   if (on) say(touch
     ? 'Use the stick to walk and drag to look. Tap someone to see what they’re doing.'
-    : 'Walk with W A S D or the arrow keys, and hold Shift to run. Move the mouse to look. Click someone to see what they’re doing. Press G to start garba. Press X to exit, or Esc to free the mouse.', 14_000);
+    : 'Walk with W A S D or the arrow keys, and hold Shift to run. Move the mouse to look. Click someone to see what they’re doing. Press G for garba or B for bhangra. Press X to exit, or Esc to free the mouse.', 14_000);
   if (on) scene.walk(); else scene.leave();
 }
 $('close').onclick = () => select(null);

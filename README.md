@@ -53,7 +53,7 @@ Agents from the same session wear the same colour. The main agent has a star by 
 | Follow or rename an agent | Click it |
 | Go to the next agent who needs you | Press **N** |
 | Walk around inside | Click **Walk around inside** |
-| Start garba | Click **Start garba**, or press **G** |
+| Start a dance | Click **Start garba** or **Start bhangra**, or press **G** or **B** |
 
 **While you walk around:** use W A S D or the arrow keys to walk, Shift to run, and the mouse to look. Look at an agent who needs you and press **E** to talk. Press **X** to leave. On a phone, use the stick to walk and drag to look.
 
@@ -66,11 +66,14 @@ When an agent is on the porch, click it. You can allow or refuse a command or an
 - Yes means just this once. The house never sets up an "always allow".
 - Use the link that `npm start` prints. It ends in a key, new each time, that lets you answer. Without it you can only watch, so an agent can't approve its own requests.
 
-## Garba
+## Garba and bhangra
 
 ![Ten agents in festive clothes dancing garba in a circle around a lamp](docs/garba.jpg)
 
-Agents on a break sometimes dance garba round the lamp in the garden, and others join in. **Start garba** calls everyone who's free, up to 10. They leave when they have work to do.
+Agents on a break sometimes start dancing in the garden, and others join in. **Start garba** or **Start bhangra** calls everyone who's free, up to 10. They leave when they have work to do.
+
+- **Garba**, from Gujarat: round the lamp, in for three claps, and spin back out.
+- **Bhangra**, from Punjab: one agent plays the dhol, and the rest dance dhamaal, jhummar and luddi around them.
 
 No free agents? Send in ten made-up ones while the house is open:
 
@@ -149,6 +152,6 @@ Claude Code ──hook──▶ hooks/office-hook.mjs ──▶ server.mjs ─�
 | `public/house.js`, `public/person.js` | The 3D models, all made in code |
 | `public/scene.js` | Moves everyone around and draws the house |
 | `public/nav.js`, `public/doors.js`, `public/walk.js` | Finding a way around, doors, and first person |
-| `public/garba.js` | The steps of the dance |
+| `public/garba.js`, `public/bhangra.js` | Where each dancer is on every beat. The arm and leg moves are in `person.js` |
 
 Run the tests with `npm test`. The 3D uses [Three.js](https://threejs.org) (MIT), and a copy is included. The fonts are Fredoka and Atkinson Hyperlegible Next.

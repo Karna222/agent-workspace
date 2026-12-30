@@ -5,12 +5,14 @@ import { OrbitControls } from './vendor/OrbitControls.js';
 import { RoomEnvironment } from './vendor/RoomEnvironment.js';
 import { Doors, doorAhead } from './doors.js';
 import { buildHouse, setScreen } from './house.js';
-import { DANCERS, GARBO, dancer, joinAt } from './garba.js';
+import * as bhangra from './bhangra.js';
+import * as garba from './garba.js';
 import { inSight, route } from './nav.js';
 import { Person, lookFor } from './person.js';
 import { DOORS, GATE, LIFE, STROLL, WORK, roomAt } from './plan.js';
 import { EYES, Visitor, controls } from './walk.js';
 
+const DANCES = { garba: { ...garba, MIDDLE: garba.GARBO }, bhangra: { ...bhangra, MIDDLE: bhangra.DHOL } };
 const SPEED = 3.1; // metres a second
 const SETTLE = 1800; // stay at least this long, so quick tool calls don't cause jitter
 const VIEW = { target: [3.2, 0, 0.9], from: [0.33, 0.93, 1.02] };
@@ -172,17 +174,17 @@ export class Scene {
     this.#fly(new T.Vector3(...VIEW.target), from, now);
   }
 
-  /** Call everyone who's free to dance garba. Returns how many are dancing or on their way. */
-  garba() {
-    const now = performance.now(), life = LIFE.find((l) => l.id === 'garba');
+  /** Call everyone who's free to dance garba or bhangra. Returns how many are dancing or on their way. */
+  dance(id) {
+    const now = performance.now(), life = LIFE.find((l) => l.id === id), { x, z } = DANCES[id].MIDDLE;
     const free = [...this.people.values()].filter((p) => p.agent.status === 'idle' && !p.leaving);
     free.sort((a, b) => (b.life === life) - (a.life === life)); // whoever is dancing already stays in
-    const dancers = free.slice(0, DANCERS);
+    const dancers = free.slice(0, DANCES[id].DANCERS);
     for (const p of dancers) Object.assign(p, { life, lifeUntil: now + 90_000 });
     if (dancers.length && !this.visitor) {
       this.follow = false;
       const from = this.camera.position.clone().sub(this.controls.target);
-      this.#fly(new T.Vector3(GARBO.x, 0.6, GARBO.z), from.setLength(Math.min(from.length(), 17)));
+      this.#fly(new T.Vector3(x, 0.6, z), from.setLength(Math.min(from.length(), 17)));
     }
     return dancers.length;
   }
@@ -252,11 +254,11 @@ export class Scene {
   #pickLife(p, now) {
     const used = (l) => [...this.people.values()].filter((q) => q !== p && q.life === l).length;
     const options = LIFE.filter((l) => l !== p.life && used(l) < l.spots.length);
-    // Nobody can resist garba once it has started.
-    const pull = (l) => l.weight * (l.id === 'garba' && used(l) ? 4 : 1);
+    // Nobody can resist a dance once it has started.
+    const pull = (l) => l.weight * (DANCES[l.id] && used(l) ? 4 : 1);
     let n = Math.random() * options.reduce((sum, l) => sum + pull(l), 0);
     p.life = options.find((l) => (n -= pull(l)) <= 0) ?? options[0] ?? LIFE[0];
-    p.lifeUntil = now + (p.life.id === 'garba' ? 60_000 : 22_000) + Math.random() * 20_000;
+    p.lifeUntil = now + (DANCES[p.life.id] ? 60_000 : 22_000) + Math.random() * 20_000;
   }
 
   #claim(p, goal) {
@@ -267,24 +269,25 @@ export class Scene {
     if (p.spots[goal] === undefined) {
       const taken = new Set([...this.people.values()].map((q) => q.spots[goal]));
       const open = spots.map((_, i) => i).filter((i) => !taken.has(i));
-      p.spots[goal] = open.length ? open[['front', 'desk', 'garba'].includes(goal) ? 0 : Math.floor(Math.random() * open.length)] : spots.length + Math.floor(Math.random() * spots.length);
+      p.spots[goal] = open.length ? open[['front', 'desk', 'garba', 'bhangra'].includes(goal) ? 0 : Math.floor(Math.random() * open.length)] : spots.length + Math.floor(Math.random() * spots.length);
     }
     const i = p.spots[goal], s = spots[i % spots.length];
     if (i < spots.length) return s;
     return { ...s, x: s.x + 0.55, z: s.z + (Math.cos(s.face) < 0 ? 0.55 : -0.55), pose: s.pose === 'type' ? 'read' : s.pose }; // full: stand beside
   }
 
-  // The circle keeps moving, so head for where your gap will be by the time you get there.
+  // Garba and bhangra are danced in a circle that keeps moving, so head for where your gap will be by the time you get there.
   #meetRing(p, now) {
     let far = 0, [x, z] = [p.x, p.z];
     for (const [nx, nz] of route(x, z, p.spot.x, p.spot.z) ?? []) { far += Math.hypot(nx - x, nz - z); [x, z] = [nx, nz]; }
-    p.spot = { ...p.spot, ...joinAt(p.spots.garba, now / 1000 + far / SPEED + 0.6) };
+    p.spot = { ...p.spot, ...DANCES[p.goal].joinAt(p.spots[p.goal], now / 1000 + far / SPEED + 0.6) };
   }
 
-  // One step of the dance. Until their first round starts, newcomers clap along where they stand.
+  // One step of the dance. Until there's a gap for them, newcomers keep time where they stand.
   #dance(p, now, dt, jump) {
-    if (now / 1000 < p.spot.starts && !jump) return Math.atan2(GARBO.x - p.x, GARBO.z - p.z);
-    const to = dancer(p.spots.garba, this.still.matches ? 0 : now / 1000), dx = to.x - p.x, dz = to.z - p.z, d = Math.hypot(dx, dz);
+    const { MIDDLE, dancer } = DANCES[p.goal];
+    if (now / 1000 < p.spot.starts && !jump) return Math.atan2(MIDDLE.x - p.x, MIDDLE.z - p.z);
+    const to = dancer(p.spots[p.goal], this.still.matches ? 0 : now / 1000), dx = to.x - p.x, dz = to.z - p.z, d = Math.hypot(dx, dz);
     const k = jump || !d ? 1 : Math.min(1, (0.8 * SPEED * dt) / 1000 / d); // step in, or catch up if they got there late
     p.x += dx * k;
     p.z += dz * k;
@@ -299,7 +302,7 @@ export class Scene {
       if (goal !== p.goal && (settled || jump || goal === 'front' || p.goal === null)) {
         p.goal = goal;
         p.spot = this.#claim(p, goal);
-        if (goal === 'garba') this.#meetRing(p, now);
+        if (DANCES[goal]) this.#meetRing(p, now);
         p.path = route(p.x, p.z, p.spot.x, p.spot.z) ?? [[p.spot.x, p.spot.z]];
         this.onChange();
       } else if (goal === 'walk' && !p.path.length && now - p.arrived > 700 && !this.still.matches) {
@@ -329,7 +332,7 @@ export class Scene {
           left = 0;
         }
       }
-      if (!p.path.length && p.goal === 'garba') aim = this.#dance(p, now, dt, jump);
+      if (!p.path.length && DANCES[p.goal]) aim = this.#dance(p, now, dt, jump);
       else if (!p.path.length && p.goal !== 'walk') aim = this.near === id ? Math.atan2(this.visitor.x - p.x, this.visitor.z - p.z) : p.spot.face;
       if (aim !== null) {
         const turn = Math.atan2(Math.sin(aim - p.face), Math.cos(aim - p.face));
@@ -338,11 +341,19 @@ export class Scene {
       if (p.leaving && p.goal === 'gate' && !p.path.length) this.#remove(id, p);
     }
     const people = [...this.people.values()];
+    this.#keepDrumming(people, now);
     this.doors.step(dt, people, this.visitor);
     this.steering?.update();
     if (this.visitor && this.paused()) this.visitor.turning = 0;
     this.visitor?.step(Math.min(dt, 250) / 1000, this.doors, people);
     this.#meet();
+  }
+
+  // If whoever plays the dhol goes back to work, one of the dancers takes over.
+  #keepDrumming(people, now) {
+    if (people.some((p) => p.spots.bhangra === 0)) return;
+    const next = people.find((p) => p.goal === 'bhangra' && !p.path.length && now / 1000 > p.spot.starts);
+    if (next) { next.spots.bhangra = 0; next.spot = { ...next.spot, pose: 'dhol' }; }
   }
 
   // Look at someone who needs you and they turn to talk. Of several, the one nearest the middle of your view.
@@ -371,7 +382,7 @@ export class Scene {
     if (p.held) return 'open';
     if (p.path.length) return 'walk';
     if (p.goal === 'desk' && p.spot.pose === 'type' && p.agent.status !== 'working') return 'think';
-    if (p.goal === 'garba' && !this.still.matches && performance.now() / 1000 < p.spot.starts) return 'clap';
+    if (DANCES[p.goal] && !this.still.matches && performance.now() / 1000 < p.spot.starts) return p.goal === 'garba' ? 'clap' : 'bounce';
     return p.goal === 'walk' ? 'stand' : p.spot?.pose ?? 'stand';
   }
 
@@ -384,9 +395,10 @@ export class Scene {
       const pose = this.#poseOf(p);
       p.body.root.position.set(p.x, 0.01, p.z);
       p.body.root.rotation.y = p.face;
-      const together = pose === 'garba' || pose === 'clap'; // on the same beat as everyone else
+      const together = DANCES[p.goal] && !p.path.length; // on the same beat as everyone else
       p.body.pose(pose, together ? t : t + p.seed, dt, { y: p.spot?.y, still, gaze: this.#gaze(p) });
       if (!p.path.length) this.house.playing.add(p.goal);
+      if (pose === 'dhol') this.house.playing.add('dhol');
       if (!p.path.length && p.goal === 'desk') typing.add(p.spots.desk);
       if (!p.path.length && p.goal === 'terminal' && p.agent.status === 'working') this.house.busyRacks = true;
     }

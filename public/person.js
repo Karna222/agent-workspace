@@ -3,6 +3,7 @@
 
 import * as T from './vendor/three.module.js';
 import { RoundedBoxGeometry } from './vendor/RoundedBoxGeometry.js';
+import { stepAt } from './bhangra.js';
 import { beatAt } from './garba.js';
 import { hash } from './office.js';
 
@@ -20,7 +21,7 @@ export function lookFor(agent) {
   return {
     skin: SKIN[h % 5], hair: HAIR[(h >>> 4) % 8], style: (h >>> 8) % HAIRSTYLES, outfit: (h >>> 12) % 4,
     trousers: TROUSERS[(h >>> 16) % 5], shoes: SHOES[(h >>> 19) % 4], glasses: (h >>> 22) % 4 === 0,
-    top: TEAMS[agent.team % TEAMS.length], festive: FESTIVE[(h >>> 24) % 6], long: (h >>> 27) % 2 === 0, helper: Boolean(agent.lead),
+    top: TEAMS[agent.team % TEAMS.length], festive: FESTIVE[(h >>> 24) % 6], long: (h >>> 27) % 2 === 0, bhangra: FESTIVE[hash(agent.seat + '/bhangra') % 6], helper: Boolean(agent.lead),
   };
 }
 
@@ -58,6 +59,18 @@ const joint = (parent, x, y, z) => {
 
 const HIP = 0.44;
 
+/** A dhol: a barrel drum with ropes, lying on its side. Its ends point left and right. */
+export function dhol() {
+  const g = new T.Group(), wood = mat('#8a3f1d', 0.5), rope = mat('#fff1cf'), skin = mat('#fbf3e2');
+  put(g, geo('dhol', () => new T.LatheGeometry([[0.125, -0.21], [0.155, -0.12], [0.168, 0], [0.155, 0.12], [0.125, 0.21]].map(([r, y]) => new T.Vector2(r, y)), 28)), wood, 0, 0, 0, { rz: PI / 2 });
+  for (const s of [-1, 1]) {
+    put(g, tube(0.122, 0.122, 0.012), skin, s * 0.211, 0, 0, { rz: PI / 2 });
+    put(g, hoop(0.127, 0.016), mat('#ffc62e', 0.35), s * 0.207, 0, 0, { ry: PI / 2 });
+  }
+  for (let i = 0; i < 14; i++) { const a = (i / 14) * PI * 2; put(g, tube(0.007, 0.007, 0.4), rope, 0, sin(a) * 0.158, cos(a) * 0.158, { rz: PI / 2 + (i % 2 ? 0.16 : -0.16) * cos(a), ry: (i % 2 ? 0.16 : -0.16) * sin(a), small: 1 }); }
+  return g;
+}
+
 export class Person {
   constructor(look) {
     this.root = new T.Group(); // stands at the feet, facing +z
@@ -75,6 +88,7 @@ export class Person {
     this.#face(look);
     this.#hair(look);
     this.#props(look);
+    this.#suit(look);
   }
 
   #body({ skin, top, trousers, shoes, outfit, helper }) {
@@ -138,7 +152,7 @@ export class Person {
   }
 
   #hair({ hair, style, top }) {
-    const m = mat(hair, 0.6), h = this.head;
+    const m = mat(hair, 0.6), h = (this.locks = joint(this.head, 0, 0, 0));
     const base = (to = 1.5, tip = -0.34) => put(h, cap(0.315, to), m, 0, 0.27, -0.012, { rx: tip, sx: 1.04 });
     const fringe = (list) => list.forEach(([x, y, z, r]) => put(h, ball(r), m, x, y, z, { sy: 0.7 }));
     if (style === 0) { base(); fringe([[-0.13, 0.44, 0.185, 0.095], [0.02, 0.465, 0.205, 0.1], [0.15, 0.44, 0.17, 0.09]]); } // short
@@ -216,8 +230,60 @@ export class Person {
     g = make('sash', this.chest, 0, 0.21, 0); // the dupatta, over one shoulder
     put(g, hoop(0.235, 0.024), long ? trim : cloth, 0, 0, 0, { rx: PI / 2, ry: 0.72, sz: 1.5, sy: 0.86 });
     put(g, hoop(0.243, 0.009), gold, 0, 0, 0, { rx: PI / 2, ry: 0.72, sz: 1.5, sy: 0.86, small: 1 });
+    g = make('dhol', this.chest, 0, 0.09, 0.33);
+    g.add(dhol());
+    put(g, hoop(0.235, 0.016), mat('#c8261c'), 0, 0.23, -0.22, { rx: 0.95, sy: 1.3 }); // its strap, round the neck
+    g = make('sticks', this.armR, -0.01, -0.31, 0.02); // the dagga, thick and curved, for the bass side
+    put(g, hoop(0.13, 0.014, 1.9), mat('#6e4020'), 0.06, 0.05, 0.03, { ry: PI / 2, rz: 2.6 });
+    p.tilli = joint(this.armL, 0.01, -0.31, 0.02); // the tilli, a thin cane, for the treble
+    put(p.tilli, tube(0.006, 0.006, 0.3), mat('#e9cf96'), -0.02, -0.02, 0.07, { rx: 1.2, rz: 0.4, small: 1 });
+    p.tilli.visible = false;
     g = make('blanket', this.hips, 0, 0.08, 0.1);
     put(g, slab(0.92, 0.95, 0.24, 0.11), mat(top), 0, -0.2, 0); put(g, slab(0.94, 0.16, 0.26, 0.075), white, 0, 0.24, 0.005);
+  }
+
+  // For bhangra: loose trousers, a kurta and pom-poms at the wrists. Then either a pagg (turban) with
+  // its fan and a waistcoat, or a chunni (scarf) over the shoulders.
+  #suit({ hair, bhangra: festive, long }) {
+    this.suit = [];
+    this.turban = !long;
+    const wear = (parent, x = 0, y = 0, z = 0) => { const g = joint(parent, x, y, z); g.visible = false; this.suit.push(g); return g; };
+    const bright = mat(festive), cream = mat('#fff6e6'), gold = mat('#ffc62e', 0.35), other = mat(FESTIVE[(FESTIVE.indexOf(festive) + 2) % 6]);
+    const kurta = long ? bright : cream, legs = long ? cream : bright;
+    let g = wear(this.hips);
+    put(g, tube(0.205, 0.285, 0.24), kurta, 0, -0.02, 0, { sz: 0.92 });
+    put(g, hoop(0.283, 0.013), gold, 0, -0.135, 0, { rx: PI / 2, sy: 0.92, small: 1 });
+    for (const [leg, arm, s] of [[this.legL, this.armL, 1], [this.legR, this.armR, -1]]) {
+      g = wear(leg);
+      put(g, tube(0.1, 0.128, 0.27), legs, 0, -0.19, 0);
+      put(g, hoop(0.126, 0.012), gold, 0, -0.318, 0, { rx: PI / 2, small: 1 });
+      g = wear(arm, s * 0.012, -0.235, 0);
+      put(g, hoop(0.07, 0.014), gold, 0, 0, 0, { rx: PI / 2, small: 1 });
+      for (let i = 0; i < 5; i++) { const a = (i / 5) * PI * 2; put(g, ball(0.03), i % 2 ? other : gold, sin(a) * 0.082, -0.012, cos(a) * 0.082, { small: 1 }); }
+    }
+    if (long) {
+      g = wear(this.chest, 0, 0.35, 0);
+      put(g, hoop(0.16, 0.05), other, 0, 0, 0, { rx: PI / 2 + 0.22, sz: 0.8, sy: 0.88 });
+      for (const s of [-1, 1]) { put(g, slab(0.12, 0.44, 0.03, 0.014), other, s * 0.125, -0.22, -0.19, { rx: 0.1, rz: s * 0.1 }); put(g, slab(0.125, 0.035, 0.034, 0.01), gold, s * 0.147, -0.42, -0.21, { rx: 0.1, rz: s * 0.1, small: 1 }); }
+      return;
+    }
+    g = wear(this.chest);
+    const open = 0.42;
+    put(g, geo('waistcoat', () => new T.LatheGeometry([[0.25, 0.075], [0.246, 0.1], [0.238, 0.15], [0.22, 0.27], [0.192, 0.37]].map(([r, y]) => new T.Vector2(r, y)), 30, open, PI * 2 - open * 2)), mat('#2c2350'), 0, 0, 0, { sz: 0.84 });
+    for (const s of [-1, 1]) for (let i = 0; i < 6; i++) { const y = 0.09 + i * 0.054, r = 0.25 - i * i * 0.0021; put(g, ball(0.019), gold, s * sin(open) * r, y, cos(open) * r * 0.84, { small: 1 }); }
+    g = wear(this.head, 0, 0.27, -0.01);
+    put(g, cap(0.325, 1.42), bright, 0, 0.05, 0, { rx: -0.12 });
+    for (let i = 0; i < 4; i++) for (const s of [-1, 1]) put(g, hoop(0.298 - i * i * 0.013, 0.048), bright, 0, 0.115 + i * 0.062, -0.012, { rx: PI / 2 - 0.2, ry: s * (0.2 - i * 0.03), sx: 1.04 }); // wraps that cross at the front
+    put(g, geo('turla', () => { // the pleated fan on top
+      const s = new T.CylinderGeometry(0.17, 0.035, 0.24, 48, 1), v = s.attributes.position;
+      for (let i = 0; i < v.count; i++) v.setZ(i, v.getZ(i) * 0.16 + sin(v.getX(i) * 150) * 0.008);
+      s.computeVertexNormals();
+      return s;
+    }), bright, 0, 0.47, -0.02, { rx: -0.08 });
+    put(g, tube(0.176, 0.17, 0.022), gold, 0, 0.592, -0.03, { sz: 0.2, rx: -0.08, small: 1 });
+    put(g, ball(0.035), gold, 0, 0.3, 0.262, { sz: 0.5, small: 1 });
+    put(g, slab(0.13, 0.34, 0.03, 0.014), bright, 0, -0.13, -0.33, { rx: 0.1 });
+    put(g, slab(0.44, 0.17, 0.15, 0.07), mat(hair, 0.6), 0, -0.1, -0.19);
   }
 
   /** Move towards a pose. `t` is time in seconds, `dt` the step; still = no motion. */
@@ -240,10 +306,15 @@ export class Person {
     }
     this.legL.rotation.x = go('lL', want.sit ? -1.45 : want.legL ?? 0);
     this.legR.rotation.x = go('lR', want.sit ? -1.45 : want.legR ?? 0);
-    this.legL.rotation.z = go('lz', want.sit ? 0.09 : 0.02);
-    this.legR.rotation.z = -this.legL.rotation.z;
+    this.legL.rotation.z = go('lzL', want.sit ? 0.09 : want.outL ?? 0.02);
+    this.legR.rotation.z = -go('lzR', want.sit ? 0.09 : want.outR ?? 0.02);
+    this.legL.scale.y = 1 - go('kneeL', want.kneeL ?? 0) * 0.3; // legs have no knees, so bending one shortens it
+    this.legR.scale.y = 1 - go('kneeR', want.kneeR ?? 0) * 0.3;
     this.eyes.scale.y = want.asleep || blink ? 0.12 : 1;
     for (const [id, prop] of Object.entries(this.props)) prop.visible = id === want.hold || Boolean(want.wear?.includes(id));
+    const suited = Boolean(want.wear?.includes('suit'));
+    for (const piece of this.suit) piece.visible = suited;
+    this.locks.visible = !(suited && this.turban);
     const flare = go('flare', want.flare ?? 0); // skirts fly out in a spin
     this.props.skirt.scale.set(1 + flare * 0.24, 1 - flare * 0.22, 1 + flare * 0.24);
     this.props.cue.position.z = 0.5 + (want.slide ?? 0);
@@ -253,6 +324,27 @@ export class Person {
 
 // Hands meet on every beat.
 const clap = (b) => { const k = abs(cos(b * PI)) ** 3; return { bob: (1 - k) * 0.03, armL: [-1.3, -0.05 - k * 0.72], armR: [-1.3, -0.05 - k * 0.72] }; };
+
+// Dhamaal: feet in a V, hop on one foot and lift the other knee, arms high, shoulders shaking twice a beat.
+const dhamaal = (b, high = 1) => {
+  const s = sin(b * PI), l = Math.max(0, s), r = Math.max(0, -s), shake = sin(b * PI * 4);
+  return { bob: abs(s) * 0.075 * high, legL: -l * 1.05, legR: -r * 1.05, outL: 0.14 + l * 0.2, outR: 0.14 + r * 0.2, kneeL: l, kneeR: r, sway: shake * 0.05 + s * 0.05, twist: shake * 0.07, cock: -s * 0.09, nod: -0.06, armL: [-0.3, 2.38 + abs(s) * 0.26 + shake * 0.09, shake * 0.3], armR: [-0.3, 2.38 + abs(s) * 0.26 - shake * 0.09, -shake * 0.3] };
+};
+const BHANGRA = {
+  dhamaal,
+  // Jhummar: slower. Both arms scoop down and up to one side, then the other, as a toe touches out.
+  jhummar: (b) => {
+    const w = sin((b * PI) / 2), l = Math.max(0, w), r = Math.max(0, -w), up = -0.75 - abs(w) * 1.25;
+    return { bob: abs(sin(b * PI)) * 0.03, sway: -w * 0.12, hipTurn: w * 0.2, look: w * 0.35, cock: -w * 0.1, legL: -l * 0.3, legR: -r * 0.3, outL: 0.06 + l * 0.34, outR: 0.06 + r * 0.34, armL: [up, w > 0 ? w * 0.95 : w * 0.6], armR: [up, w < 0 ? -w * 0.95 : -w * 0.6] };
+  },
+  // Luddi: one hand behind the head, the other in front of the face, swaying like a snake. Jump, half turn, swap hands.
+  luddi: (b) => {
+    const w = sin(b * PI), s = sin((b * PI) / 2 + 0.6), first = b < 3.9, jump = Math.max(0, 1 - abs((b % 4) - 3.9) / 0.6);
+    const behind = [-3.75, 0.5], front = [-1.95 + w * 0.12, -0.3];
+    return { bob: abs(w) * 0.03 + jump * 0.13, sway: s * 0.17, twist: s * 0.2, hipTurn: -s * 0.3, cock: -s * 0.16, legL: -Math.max(0, w) * 0.4, legR: -Math.max(0, -w) * 0.4, outL: 0.1, outR: 0.1, armL: first ? front : behind, armR: first ? behind : front };
+  },
+  finale: (b) => dhamaal(b, 1.35),
+};
 
 // Arms are [swing, spread, turn]: swing -1.57 points straight ahead, -3.1 straight up.
 const POSES = {
@@ -288,6 +380,12 @@ const POSES = {
     return { wear, flare: 1, bob: abs(s) * 0.05, legL: s * 0.3, legR: -s * 0.3, lean: -0.04, armL: [-2.6, 0.45], armR: [-2.6, 0.45], cock: 0.1 }; // and spin out
   },
   clap: (t) => ({ wear: ['skirt', 'sash'], ...clap(beatAt(t)), sway: sin(beatAt(t) * PI) * 0.05 }),
+  bhangra: (t) => { const { step, beat } = stepAt(t); return { wear: ['suit'], ...BHANGRA[step](beat) }; },
+  bounce: (t) => { const s = sin(stepAt(t).beat * PI); return { wear: ['suit'], ...clap(stepAt(t).beat), sway: s * 0.08, legL: -Math.max(0, s) * 0.3, legR: -Math.max(0, -s) * 0.3 }; },
+  dhol: (t) => { // bass on the beat with the right hand, treble twice as fast with the left
+    const b = stepAt(t).beat, s = sin(b * PI);
+    return { wear: ['suit', 'dhol', 'sticks', 'tilli'], bob: abs(s) * 0.045, lean: -0.1, sway: s * 0.07, cock: s * 0.12, nod: -0.05, legL: -Math.max(0, s) * 0.35, legR: -Math.max(0, -s) * 0.35, outL: 0.12, outR: 0.12, armL: [-0.95, 0.12 + abs(sin(b * PI * 2)) * 0.3], armR: [-0.95, 0.12 + abs(s) * 0.55] };
+  },
   lie: (t) => ({ lie: true, armL: [-0.15, 0.2], armR: [-0.15, 0.2], legL: 0.04, nod: 0.12, asleep: true, sway: sin(t * 1.2) * 0.02 }),
   sleep: (t) => ({ lie: true, armL: [0, 0.1], armR: [0, 0.1], asleep: true, hold: 'blanket', cock: 0.1, bob: sin(t * 1.4) * 0.004 }),
 };

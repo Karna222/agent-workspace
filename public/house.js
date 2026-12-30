@@ -4,7 +4,9 @@
 import * as T from './vendor/three.module.js';
 import { mergeGeometries } from './vendor/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from './vendor/RoundedBoxGeometry.js';
+import { DHOL } from './bhangra.js';
 import { GARBO } from './garba.js';
+import { dhol } from './person.js';
 import { DOORS, FRONT_DOOR, FURNITURE, GATE, GROUND, ROOMS, WALLS, roomAt } from './plan.js';
 import { pieces } from './nav.js';
 import { FLOORS, arcadeGame, rand, screenTexture, television } from './textures.js';
@@ -749,6 +751,19 @@ const MAKE = {
       flames.forEach((f, i) => f.scale.set(1, 1 + Math.sin(t * 11 + i * 2.3) * 0.12 + Math.sin(t * 17 + i) * 0.08, 1));
     });
   },
+  danceFloor(b, { scene, live }) { // for bhangra: a round of phulkari, Punjab's flower embroidery, with the dhol in the middle
+    const rounds = [[2.5, '#ffc62e'], [2.42, '#b3174d'], [1.98, '#ffc62e'], [1.92, '#ef6c1a'], [1.3, '#ffc62e'], [1.24, '#b3174d'], [0.72, '#ffc62e'], [0.66, '#16805f']];
+    rounds.forEach(([r, col], i) => b.tube(col, 0, 0.004 + i * 0.003, 0, r, 0.006, { n: 72, flat: true }));
+    const stitch = (n, r, size, y, cols, turn = 0) => { for (let i = 0; i < n; i++) { const a = ((i + turn) / n) * PI * 2; b.tube(cols[i % cols.length], Math.sin(a) * r, y, Math.cos(a) * r, size, 0.006, { n: 4, ry: a }); } };
+    stitch(26, 2.2, 0.17, 0.012, ['#ffc62e', '#ff8fb8']); stitch(26, 2.2, 0.08, 0.017, ['#16805f', '#fff6e6']);
+    stitch(18, 1.61, 0.22, 0.018, ['#ffc62e', '#fff6e6']); stitch(18, 1.61, 0.12, 0.023, ['#b3174d', '#16805f']);
+    stitch(12, 0.98, 0.18, 0.024, ['#ffc62e', '#ff8fb8']); stitch(12, 0.98, 0.09, 0.029, ['#16805f', '#fff6e6']);
+    const spare = dhol(), { x, z } = new T.Vector3().setFromMatrixPosition(b.at);
+    spare.position.set(x, 0.2, z);
+    spare.rotation.y = 0.5;
+    scene.add(spare);
+    live.push((t, house) => { spare.visible = !house.playing?.has('dhol'); }); // until someone picks it up
+  },
   mailbox(b) { b.box(WHITE, 0, 0, 0, 0.09, 0.95, 0.09).box('#e4572e', 0, 0.92, 0, 0.26, 0.24, 0.42, { r: 0.09, mat: 'shiny' }).box('#ffd866', 0.145, 1.02, -0.02, 0.02, 0.2, 0.03); },
   cat(b) {
     const c = '#f0953f', p = '#fff3df';
@@ -807,10 +822,10 @@ function garden(scene, b) {
   const bush = (x, z, s, col) => { b.place(x, z); for (let i = 0; i < 5; i++) b.ball(i % 2 ? '#4f9c42' : '#5fae4a', Math.cos(i * 1.26) * 0.34 * s, 0.32 * s, Math.sin(i * 1.26) * 0.34 * s, 0.4 * s, { n: 10 }); b.ball('#69b84f', 0, 0.58 * s, 0, 0.4 * s, { n: 10 }); if (col) for (let i = 0; i < 9; i++) b.ball(col, Math.cos(i * 2.4) * 0.5 * s, (0.4 + (i % 3) * 0.2) * s, Math.sin(i * 2.4) * 0.5 * s, 0.11 * s, { n: 8 }); };
   const blooms = ['#7f9cf0', '#f08fb0', null, '#ffffff', '#b07fe6'];
   for (let i = 0; i < 18; i++) if (Math.abs(-11.6 + i * 1.9 - 8) > 1) bush(-11.6 + i * 1.9, -9.85 + (i % 2) * 0.05, 0.62 + (i % 3) * 0.1, blooms[i % 5]);
-  for (const [x, z, s, c] of [[-14, -8.6, 0.7, 1], [-14, -3, 0.75, 0], [-14, 3.4, 0.8, 3], [21.4, 10, 0.75, 1], [21.4, 2.6, 0.65, 0], [21.4, -3.6, 0.7, 4], [5.9, 12.8, 0.55, 3], [-3.6, 12.6, 0.62, 1], [10.5, 12.7, 0.7, 4], [-6.8, 12.9, 0.5, 2]]) bush(x, z, s, blooms[c]);
+  for (const [x, z, s, c] of [[-14, -8.6, 0.7, 1], [-14, -3, 0.75, 0], [-14, 3.4, 0.8, 3], [21.4, 10, 0.75, 1], [21.4, 2.6, 0.65, 0], [21.4, -3.6, 0.7, 4], [5.9, 12.8, 0.55, 3], [-2.15, 12.95, 0.45, 1], [10.5, 12.7, 0.7, 4], [-6.8, 12.9, 0.5, 2]]) bush(x, z, s, blooms[c]);
 
   // grass tufts and daisies, away from the house and paths
-  const spot = () => { for (;;) { const x = x0 + 0.6 + rand() * (x1 - x0 - 1.2), z = z0 + 0.6 + rand() * (z1 - z0 - 1.2); const near = (a, c, e, f) => x > a && x < c && z > e && z < f; if (!near(-12.5, 13.6, -8.4, 8.3) && !near(11.4, 19, -8.4, 1.9) && !near(15.2, 18.8, 1.8, 6.6) && Math.abs(x - GATE.x) > 1.1 && Math.hypot(x - GARBO.x, z - GARBO.z) > 2.65 && Math.hypot((x + 9.4) / 2.5, (z - 10.2) / 1.7) > 1 && !near(-1, 13, 7.4, 9.9) && !near(11, 14.4, 0, 8)) return [x, z]; } };
+  const spot = () => { for (;;) { const x = x0 + 0.6 + rand() * (x1 - x0 - 1.2), z = z0 + 0.6 + rand() * (z1 - z0 - 1.2); const near = (a, c, e, f) => x > a && x < c && z > e && z < f; if (!near(-12.5, 13.6, -8.4, 8.3) && !near(11.4, 19, -8.4, 1.9) && !near(15.2, 18.8, 1.8, 6.6) && Math.abs(x - GATE.x) > 1.1 && Math.hypot(x - GARBO.x, z - GARBO.z) > 2.65 && Math.hypot(x - DHOL.x, z - DHOL.z) > 2.6 && Math.hypot((x + 9.4) / 2.5, (z - 10.2) / 1.7) > 1 && !near(-1, 13, 7.4, 9.9) && !near(11, 14.4, 0, 8)) return [x, z]; } };
   const scatter = (geometry, colours, n, y, size) => {
     const mesh = new T.InstancedMesh(geometry, new T.MeshStandardMaterial({ roughness: 0.9 }), n), o = new T.Object3D(), c = new T.Color();
     for (let i = 0; i < n; i++) { const [x, z] = spot(); o.position.set(x, y, z); o.rotation.set((rand() - 0.5) * 0.5, rand() * 6, (rand() - 0.5) * 0.5); o.scale.setScalar(size * (0.7 + rand() * 0.7)); o.updateMatrix(); mesh.setMatrixAt(i, o.matrix); mesh.setColorAt(i, c.set(colours[i % colours.length])); }
