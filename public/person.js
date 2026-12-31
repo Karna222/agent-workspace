@@ -186,7 +186,7 @@ export class Person {
   }
 
   // Things people hold or wear. Only the ones a pose asks for are shown.
-  #props({ top, festive, long }) {
+  #props({ skin, top, festive, long }) {
     const p = (this.props = {}), white = mat('#fffaf2'), ink = mat(INK, 0.4);
     const make = (name, parent, x, y, z) => { p[name] = joint(parent, x, y, z); p[name].visible = false; return p[name]; };
     let g = make('book', this.chest, 0, 0.17, 0.33);
@@ -230,6 +230,10 @@ export class Person {
     g = make('sash', this.chest, 0, 0.21, 0); // the dupatta, over one shoulder
     put(g, hoop(0.235, 0.024), long ? trim : cloth, 0, 0, 0, { rx: PI / 2, ry: 0.72, sz: 1.5, sy: 0.86 });
     put(g, hoop(0.243, 0.009), gold, 0, 0, 0, { rx: PI / 2, ry: 0.72, sz: 1.5, sy: 0.86, small: 1 });
+    for (const [id, arm, s] of [['L', this.armL, 1], ['R', this.armR, -1]]) { // a raised index finger, for bhangra
+      g = make(`finger${id}`, arm, s * 0.012, -0.31, 0);
+      put(g, pill(0.023, 0.1), mat(skin), 0, -0.09, 0);
+    }
     g = make('dhol', this.chest, 0, 0.09, 0.33);
     g.add(dhol());
     put(g, hoop(0.235, 0.016), mat('#c8261c'), 0, 0.23, -0.22, { rx: 0.95, sy: 1.3 }); // its strap, round the neck
@@ -303,6 +307,8 @@ export class Person {
     for (const [arm, id, s] of [[this.armL, 'L', 1], [this.armR, 'R', -1]]) {
       const [x, z, turn = 0] = want['arm' + id] ?? [0, 0.12];
       arm.rotation.set(go('ax' + id, x), go('ay' + id, turn * s), go('az' + id, z * s));
+      arm.scale.y = 1 + go('reach' + id, want['reach' + id] ?? 0) * 0.75; // stretch up past those big heads
+      this.props['finger' + id].rotation.z = s * PI - arm.rotation.z; // fingers point straight up, whatever the arm does
     }
     this.legL.rotation.x = go('lL', want.sit ? -1.45 : want.legL ?? 0);
     this.legR.rotation.x = go('lR', want.sit ? -1.45 : want.legR ?? 0);
@@ -325,25 +331,29 @@ export class Person {
 // Hands meet on every beat.
 const clap = (b) => { const k = abs(cos(b * PI)) ** 3; return { bob: (1 - k) * 0.03, armL: [-1.3, -0.05 - k * 0.72], armR: [-1.3, -0.05 - k * 0.72] }; };
 
-// Dhamaal: feet in a V, hop on one foot and lift the other knee, arms high, shoulders shaking twice a beat.
-const dhamaal = (b, high = 1) => {
-  const s = sin(b * PI), l = Math.max(0, s), r = Math.max(0, -s), shake = sin(b * PI * 4);
-  return { bob: abs(s) * 0.075 * high, legL: -l * 1.05, legR: -r * 1.05, outL: 0.14 + l * 0.2, outR: 0.14 + r * 0.2, kneeL: l, kneeR: r, sway: shake * 0.05 + s * 0.05, twist: shake * 0.07, cock: -s * 0.09, nod: -0.06, armL: [-0.3, 2.38 + abs(s) * 0.26 + shake * 0.09, shake * 0.3], armR: [-0.3, 2.38 + abs(s) * 0.26 - shake * 0.09, -shake * 0.3] };
+// The finger step. One arm is up and pumps on every beat, and the opposite knee lifts with it. The other arm
+// sweeps from the chest out to the side and back. `left` is how far it has swapped over, from 0 to 1.
+const PUMP = (b) => 0.5 + 0.5 * cos(b * PI * 2);
+const finger = (b, left) => {
+  const up = PUMP(b), out = 0.5 - 0.5 * cos(b * PI), side = 1 - 2 * left;
+  const high = [-0.3, 2.05 + up * 0.75], low = [-1.15 + out * 0.95, -0.35 + out * 1.8];
+  const mix = (k) => high.map((v, i) => v * k + low[i] * (1 - k));
+  const kneeL = up * (1 - left), kneeR = up * left, pointing = left < 0.5 ? 'fingerR' : 'fingerL';
+  return {
+    bob: up * 0.07, sway: side * (-0.07 - out * 0.05), twist: side * (out - 0.5) * 0.35, cock: side * -0.12, look: side * -0.2,
+    armR: mix(1 - left), armL: mix(left), reachR: (1 - left) * (0.25 + up * 0.75), reachL: left * (0.25 + up * 0.75),
+    legL: -kneeL * 0.95, legR: -kneeR * 0.95, outL: 0.13 + kneeL * 0.16, outR: 0.13 + kneeR * 0.16, kneeL, kneeR, wear: ['suit', pointing],
+  };
 };
 const BHANGRA = {
-  dhamaal,
-  // Jhummar: slower. Both arms scoop down and up to one side, then the other, as a toe touches out.
-  jhummar: (b) => {
-    const w = sin((b * PI) / 2), l = Math.max(0, w), r = Math.max(0, -w), up = -0.75 - abs(w) * 1.25;
-    return { bob: abs(sin(b * PI)) * 0.03, sway: -w * 0.12, hipTurn: w * 0.2, look: w * 0.35, cock: -w * 0.1, legL: -l * 0.3, legR: -r * 0.3, outL: 0.06 + l * 0.34, outR: 0.06 + r * 0.34, armL: [up, w > 0 ? w * 0.95 : w * 0.6], armR: [up, w < 0 ? -w * 0.95 : -w * 0.6] };
+  right: (b) => finger(b, 0),
+  left: (b) => finger(b, 1),
+  both: (b) => finger(b, b % 4 < 2 ? 0 : 1), // swap hands every two beats
+  // Feet in a V, hop on one foot and lift the other knee, both arms high, shoulders shaking twice a beat.
+  dhamaal: (b) => {
+    const s = sin(b * PI), l = Math.max(0, s), r = Math.max(0, -s), shake = sin(b * PI * 4), up = PUMP(b), arm = [-0.3, 2.2 + up * 0.6], reach = 0.4 + up * 0.6;
+    return { bob: abs(s) * 0.1, legL: -l * 1.05, legR: -r * 1.05, outL: 0.14 + l * 0.2, outR: 0.14 + r * 0.2, kneeL: l, kneeR: r, sway: shake * 0.05 + s * 0.05, twist: shake * 0.07, cock: -s * 0.09, nod: -0.06, armL: arm, armR: arm, reachL: reach, reachR: reach, wear: ['suit', 'fingerL', 'fingerR'] };
   },
-  // Luddi: one hand behind the head, the other in front of the face, swaying like a snake. Jump, half turn, swap hands.
-  luddi: (b) => {
-    const w = sin(b * PI), s = sin((b * PI) / 2 + 0.6), first = b < 3.9, jump = Math.max(0, 1 - abs((b % 4) - 3.9) / 0.6);
-    const behind = [-3.75, 0.5], front = [-1.95 + w * 0.12, -0.3];
-    return { bob: abs(w) * 0.03 + jump * 0.13, sway: s * 0.17, twist: s * 0.2, hipTurn: -s * 0.3, cock: -s * 0.16, legL: -Math.max(0, w) * 0.4, legR: -Math.max(0, -w) * 0.4, outL: 0.1, outR: 0.1, armL: first ? front : behind, armR: first ? behind : front };
-  },
-  finale: (b) => dhamaal(b, 1.35),
 };
 
 // Arms are [swing, spread, turn]: swing -1.57 points straight ahead, -3.1 straight up.
@@ -380,7 +390,7 @@ const POSES = {
     return { wear, flare: 1, bob: abs(s) * 0.05, legL: s * 0.3, legR: -s * 0.3, lean: -0.04, armL: [-2.6, 0.45], armR: [-2.6, 0.45], cock: 0.1 }; // and spin out
   },
   clap: (t) => ({ wear: ['skirt', 'sash'], ...clap(beatAt(t)), sway: sin(beatAt(t) * PI) * 0.05 }),
-  bhangra: (t) => { const { step, beat } = stepAt(t); return { wear: ['suit'], ...BHANGRA[step](beat) }; },
+  bhangra: (t) => { const { step, beat } = stepAt(t); return BHANGRA[step](beat); },
   bounce: (t) => { const s = sin(stepAt(t).beat * PI); return { wear: ['suit'], ...clap(stepAt(t).beat), sway: s * 0.08, legL: -Math.max(0, s) * 0.3, legR: -Math.max(0, -s) * 0.3 }; },
   dhol: (t) => { // bass on the beat with the right hand, treble twice as fast with the left
     const b = stepAt(t).beat, s = sin(b * PI);

@@ -73,7 +73,7 @@ When an agent is on the porch, click it. You can allow or refuse a command or an
 Agents on a break sometimes start dancing in the garden, and others join in. **Start garba** or **Start bhangra** calls everyone who's free, up to 10. They leave when they have work to do.
 
 - **Garba**, from Gujarat: round the lamp, in for three claps, and spin back out.
-- **Bhangra**, from Punjab: one agent plays the dhol, and the rest dance dhamaal, jhummar and luddi around them.
+- **Bhangra**, from Punjab: one agent plays the dhol, and the rest dance around them, one finger up and pumping to the beat.
 
 No free agents? Send in ten made-up ones while the house is open:
 
